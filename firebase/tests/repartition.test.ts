@@ -141,6 +141,31 @@ describe("régularisation au siège", () => {
     const suivante = await livrer({ mobile: true });
     expect((await commande(suivante.id)).repartition.reserveValidation).toBe(22000);
   });
+
+  it("une facture hors fourchette est refusée ; seul le super administrateur peut l'enregistrer", async () => {
+    const { u, operateur } = await livrer({ mobile: true });
+    let lot: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+    for (let i = 0; i < 40 && !lot; i++) {
+      lot = (await adminDb().collection("lotsValidation").where("fboId", "==", u.uid).get()).docs[0];
+      if (!lot) await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(lot).toBeDefined();
+    const avant = (await wallet(u.uid)).solde;
+    // Théorique 22 880 : 1 FCFA rendrait presque toute la réserve, 100 millions créerait une dette.
+    for (const montantFacture of [1, 100_000_000]) {
+      expect(await codeErreur(operateur.appeler("validerLotSiege", { id: lot!.id, reference: "X", montantFacture })))
+        .toBe("functions/failed-precondition");
+    }
+    // Un reçu d'un autre lot ou d'un autre pays n'est pas accepté.
+    expect(await codeErreur(operateur.appeler("validerLotSiege", { id: lot!.id, reference: "X", montantFacture: 22000, recu: `recus/${SN}/autre-lot/x.jpg` })))
+      .toBe("functions/invalid-argument");
+    expect((await wallet(u.uid)).solde).toBe(avant);
+    expect((await adminDb().doc(`lotsValidation/${lot!.id}`).get()).data()).toMatchObject({ statut: "a_valider" });
+
+    const sa = await compte("super_admin");
+    const r = await sa.appeler("validerLotSiege", { id: lot!.id, reference: "X", montantFacture: 40000 });
+    expect(r.regularisation.ecart).toBe(r.regularisation.reserveRetenue - 40000); // hors fourchette, accepté pour le super administrateur
+  });
 });
 
 describe("sécurité des retraits", () => {
