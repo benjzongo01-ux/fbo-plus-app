@@ -529,6 +529,7 @@ async function executerModification(
   d: Record<string, unknown>,
 ) {
   exigerPasValideeAuSiege(commande);
+  exigerTotalNonVerrouille(commande);
   const lignes = await lignesAuPrixOfficiel(tx, demandes);
   const montants = calculerMontants(
     lignes,
@@ -707,6 +708,19 @@ function exigerPasValideeAuSiege(c: FirebaseFirestore.DocumentData) {
   }
 }
 
+/**
+ * Paiement mobile money déclaré ou confirmé : le montant payé est figé, le total ne bouge plus.
+ * Sinon on pourrait déclarer X puis monter le prix, et la répartition créditerait de l'argent jamais reçu.
+ */
+function exigerTotalNonVerrouille(c: FirebaseFirestore.DocumentData) {
+  if (c.paiement?.mode === "mobile_money" && ["a_verifier", "confirme"].includes(c.paiement?.statut)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Un paiement est déjà déclaré pour cette commande : son montant ne peut plus changer. Faites d'abord refuser la déclaration.",
+    );
+  }
+}
+
 /** Rend au stock disponible tout ce qui était réservé pour la commande. */
 async function libererStock(tx: Transaction, commande: FirebaseFirestore.DocumentData) {
   const ecarts = new Map(
@@ -812,6 +826,7 @@ export const avancerCommande = onAppel("avancerCommande", OPTIONS_APPEL, async (
     // Contrôle qualité obligatoire avant « prête » : bons produits, bonnes quantités, dates, emballage.
     let fraisFixes: Record<string, unknown> | undefined;
     if (transition.vers === "confirmee" && commande.fraisAFixer) {
+      exigerTotalNonVerrouille(commande);
       const saisis = (req.data as Record<string, unknown> | null)?.frais;
       const vide = saisis === undefined || saisis === null || saisis === "";
       let frais: number;
@@ -1103,6 +1118,7 @@ export const fixerFraisExpedition = onAppel("fixerFraisExpedition", OPTIONS_APPE
     if (!["nouvelle", "confirmee"].includes(commande.statut)) {
       throw new HttpsError("failed-precondition", "Les frais ne peuvent plus changer à cette étape.");
     }
+    exigerTotalNonVerrouille(commande);
     if (commande.mode === "livraison") fraisDansFourchette(frais, await tarifsDuPays(tx, commande.pays));
     const montants = calculerMontants(commande.lignes, commande.remiseGrade, commande.reduction, frais, commande.mode, commande.clientPaieLivraison !== false);
     tx.update(ref, {
