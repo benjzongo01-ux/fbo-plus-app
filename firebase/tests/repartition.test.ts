@@ -166,6 +166,30 @@ describe("régularisation au siège", () => {
     const r = await sa.appeler("validerLotSiege", { id: lot!.id, reference: "X", montantFacture: 40000 });
     expect(r.regularisation.ecart).toBe(r.regularisation.reserveRetenue - 40000); // hors fourchette, accepté pour le super administrateur
   });
+
+  it("les prix appris se limitent aux produits du lot, à un prix plausible ; un prix faux déjà enregistré est ignoré", async () => {
+    const cleProduit = `prixValidation/${SN}__48__${produit}`;
+    const avant = (await adminDb().doc(cleProduit).get()).data()?.prix;
+    const { u, operateur } = await livrer({ mobile: true });
+    let lot: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+    for (let i = 0; i < 40 && !lot; i++) {
+      lot = (await adminDb().collection("lotsValidation").where("fboId", "==", u.uid).get()).docs[0];
+      if (!lot) await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(lot).toBeDefined();
+    const horsLot = randomUUID();
+    await operateur.appeler("validerLotSiege", {
+      id: lot!.id, reference: "P-1", montantFacture: 22000, prixFactures: { [produit]: 1, [horsLot]: 5000 },
+    });
+    expect((await adminDb().doc(cleProduit).get()).data()?.prix).toBe(avant); // 1 FCFA : ignoré
+    expect((await adminDb().doc(`prixValidation/${SN}__48__${horsLot}`).get()).exists).toBe(false); // hors du lot
+
+    // Un prix faux enregistré auparavant ne fait plus tomber la réserve à presque rien.
+    await adminDb().doc(cleProduit).set({ prix: 1 }, { merge: true });
+    const suivante = await livrer({ mobile: true });
+    expect((await commande(suivante.id)).repartition.reserveValidation).toBeGreaterThan(20000);
+    await adminDb().doc(cleProduit).set({ prix: avant }, { merge: true });
+  });
 });
 
 describe("sécurité des retraits", () => {
