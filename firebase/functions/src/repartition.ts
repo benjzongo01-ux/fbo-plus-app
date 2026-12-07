@@ -37,6 +37,12 @@ interface Ligne {
 
 const cleePrix = (pays: string, remise: number, produitId: string) => `${pays}__${remise}__${produitId}`;
 
+/** Fourchette plausible d'un prix du siège autour du prix remisé (même bornes que le coefficient). */
+const PRIX_MIN = 0.8;
+const PRIX_MAX = 1.5;
+const prixPlausible = (prix: unknown, prixRemise: number) =>
+  Number.isInteger(prix) && (prix as number) >= Math.floor(prixRemise * PRIX_MIN) && (prix as number) <= Math.ceil(prixRemise * PRIX_MAX);
+
 /** Réglages financiers d'un pays (tarifsPays), avec des valeurs prudentes par défaut. */
 async function finances(tx: Transaction, pays: string) {
   const t = (await tx.get(db.doc(`tarifsPays/${pays || PAYS_DEFAUT}`))).data() ?? {};
@@ -57,7 +63,10 @@ async function estimerValidation(tx: Transaction, pays: string, remise: number, 
   let total = 0;
   lignes.forEach((l, i) => {
     const prixAppris = appris[i]?.data()?.prix;
-    const unitaire = Number.isInteger(prixAppris) ? (prixAppris as number) : Math.ceil(l.prixUnitaire * (1 - remise / 100) * coef);
+    // Un prix appris hors fourchette (saisie fausse) est ignoré : on revient au calcul.
+    const unitaire = prixPlausible(prixAppris, l.prixUnitaire * (1 - remise / 100))
+      ? (prixAppris as number)
+      : Math.ceil(l.prixUnitaire * (1 - remise / 100) * coef);
     total += unitaire * l.quantite;
   });
   return total;
@@ -333,11 +342,13 @@ export async function regulariserLot(
     let reserveRetenue = 0;
     const aRegulariser: DocumentReference[] = [];
     let remiseLot = 0;
+    const remises = new Map<string, number>();
     for (const snap of commandes) {
       const c = snap.data();
       if (!c) continue;
       const remise = Number(c.remiseGrade ?? 0);
       remiseLot = remise;
+      remises.set(snap.id, remise);
       const theorique = lignes
         .filter((l) => l.commandeId === snap.id)
         .reduce((s, l) => s + Math.ceil(l.prixUnitaire * (1 - remise / 100)) * l.quantite, 0);
@@ -377,8 +388,18 @@ export async function regulariserLot(
       type: "facture_siege", lotId, fboId, montantFacture, reserveRetenue, factureAttribuable, ecart, le: FieldValue.serverTimestamp(), par: auteurId,
     });
     // Apprentissage : prix réels par produit, sinon coefficient du pays (taxes, timbres).
-    for (const [produitId, prix] of Object.entries(prixFactures)) {
-      tx.set(db.doc(`prixValidation/${cleePrix(pays, remiseLot, produitId)}`), { pays, remise: remiseLot, produitId, prix, majLe: FieldValue.serverTimestamp(), lotId });
+    // Seulement les produits de ce lot, au grade de leur commande, et à un prix plausible :
+    // une saisie ne peut pas fixer le prix d'autres produits pour tout le pays.
+    const appris = new Map<string, { remise: number; produitId: string; prix: number }>();
+    for (const l of lignes) {
+      const prix = prixFactures[l.produitId];
+      if (prix === undefined) continue;
+      const remise = remises.get(l.commandeId) ?? remiseLot;
+      if (!prixPlausible(prix, l.prixUnitaire * (1 - remise / 100))) continue;
+      appris.set(cleePrix(pays, remise, l.produitId), { remise, produitId: l.produitId, prix });
+    }
+    for (const [cle, p] of appris) {
+      tx.set(db.doc(`prixValidation/${cle}`), { pays, ...p, majLe: FieldValue.serverTimestamp(), lotId });
     }
     if (Object.keys(prixFactures).length === 0 && theoriqueTotal > 0) {
       const observe = montantFacture / theoriqueTotal;
