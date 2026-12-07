@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { deleteApp, initializeApp as initClient } from "firebase/app";
-import { connectAuthEmulator, getAuth as getClientAuth, signInWithCustomToken } from "firebase/auth";
+import { connectAuthEmulator, getAuth as getClientAuth, signInWithCustomToken, signInWithEmailAndPassword } from "firebase/auth";
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/functions";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
@@ -349,5 +349,23 @@ describe("connexion par code email (sans mot de passe)", () => {
     const { user } = await signInWithCustomToken(tel.auth, jeton);
     expect(user.uid).toBe(ancien.uid);
     expect((await tel.appeler("initialiserProfil")).role).toBe("livreur");
+  });
+
+  it("un mot de passe posé par un tiers avant la preuve de l'adresse ne sert plus", async () => {
+    const email = adresse();
+    // Un tiers crée d'avance un compte avec mot de passe pour l'adresse de la victime, sans la vérifier.
+    const pirate = await getAuth().createUser({ email, password: "Attaquant#123", emailVerified: false });
+    await getFirestore().doc(`invitations/${email}`).set({ role: "admin", pays: "Burkina Faso", nom: "Victime" });
+    const tel = appareil();
+    await tel.appeler("demanderCodeEmail", { email });
+    const { jeton } = await tel.appeler("verifierCodeEmail", { email, code: await dernierCode(email) });
+    const { user } = await signInWithCustomToken(tel.auth, jeton);
+    expect(user.uid).toBe(pirate.uid);
+    expect((await tel.appeler("initialiserProfil")).role).toBe("admin");
+
+    const apres = await getAuth().getUser(pirate.uid);
+    expect(apres.emailVerified).toBe(true);
+    const autre = appareil();
+    expect(await codeErreur(signInWithEmailAndPassword(autre.auth, email, "Attaquant#123"))).toMatch(/^auth\//);
   });
 });
