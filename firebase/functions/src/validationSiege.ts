@@ -18,6 +18,9 @@ import { regulariserLot } from "./repartition.js";
 export const MINIMUM_VALIDATION_DEFAUT = 36_000;
 const STATUTS_TERMINES = ["livree", "expediee", "validee"];
 const ROLES_VALIDATION = ["operateur", "correspondant", "admin", "super_admin"];
+/** Fourchette plausible de la facture du siège autour du montant théorique du lot (prix remisés). */
+const FACTURE_MIN = 0.8;
+const FACTURE_MAX = 1.5;
 
 interface LigneValidation {
   commandeId: string;
@@ -145,9 +148,10 @@ export const envoyerReserveEnValidation = onAppel("envoyerReserveEnValidation", 
 /** Le correspondant au siège a validé les produits sur l'ID Forever : il le note avec la référence du reçu. */
 export const validerLotSiege = onAppel("validerLotSiege", OPTIONS_APPEL, async (req) => {
   const uid = exigerRole(req, ROLES_VALIDATION);
+  const roleAppelant = String(req.auth?.token.role ?? "");
   const d = (req.data ?? {}) as { id?: unknown; reference?: unknown; montantFacture?: unknown; prixFactures?: unknown; recu?: unknown };
   // Reçu scanné (image envoyée sans être gardée sur le téléphone) : archivé avec le lot.
-  const recu = typeof d.recu === "string" && d.recu.startsWith("recus/") ? d.recu.slice(0, 300) : null;
+  const recuDemande = typeof d.recu === "string" && d.recu !== "" ? d.recu.slice(0, 300) : null;
   const id = typeof d.id === "string" ? d.id : "";
   const reference = typeof d.reference === "string" ? d.reference.trim().slice(0, 80) : "";
   // Montant réellement payé au siège (facture) : sert à rendre le surplus ou prélever le déficit.
@@ -168,6 +172,32 @@ export const validerLotSiege = onAppel("validerLotSiege", OPTIONS_APPEL, async (
     if (!lot) throw new HttpsError("not-found", "Lot introuvable.");
     exigerMemePays(req, lot.pays);
     if (!["a_valider", "au_siege"].includes(lot.statut)) throw new HttpsError("failed-precondition", "Ce lot est déjà validé.");
+    // Le reçu doit appartenir à ce lot, dans son pays (pas celui d'un autre lot ou d'un autre pays).
+    if (recuDemande !== null && !recuDemande.startsWith(`recus/${lot.pays}/${id}/`)) {
+      throw new HttpsError("invalid-argument", "Ce reçu n'appartient pas à ce lot.");
+    }
+    const recu = recuDemande;
+    // La facture rend ou prélève de l'argent au distributeur : elle doit rester plausible
+    // face au montant théorique du lot (même fourchette que le coefficient de validation).
+    // Hors fourchette, seul le super administrateur peut l'enregistrer.
+    if (montantFacture !== null && roleAppelant !== "super_admin") {
+      const commandes = (lot.commandes as string[]) ?? [];
+      const snaps = commandes.length ? await tx.getAll(...commandes.map((c) => db.doc(`orders/${c}`))) : [];
+      const remises = new Map(snaps.map((s) => [s.id, Number(s.data()?.remiseGrade ?? 0)]));
+      const lignes = (lot.lignes as LigneValidation[]) ?? [];
+      // Sans détail des lignes (ancien lot), on se rabat sur le montant enregistré du lot.
+      const theorique = lignes.length
+        ? lignes.reduce((s, l) => s + Math.ceil(l.prixUnitaire * (1 - (remises.get(l.commandeId) ?? 0) / 100)) * l.quantite, 0)
+        : Number(lot.montant ?? 0);
+      const min = Math.floor(theorique * FACTURE_MIN);
+      const max = Math.ceil(theorique * FACTURE_MAX);
+      if (theorique <= 0 || montantFacture < min || montantFacture > max) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Montant de facture hors de la fourchette attendue pour ce lot (${min} à ${max} FCFA). Vérifiez le reçu ou faites-le saisir par le super administrateur.`,
+        );
+      }
+    }
     tx.update(ref, {
       statut: "valide",
       reference,
