@@ -83,6 +83,10 @@ export const declarerPaiement = onAppel("declarerPaiement", OPTIONS_APPEL, async
       if (["a_verifier", "confirme"].includes(commande.paiement?.statut)) {
         throw new HttpsError("failed-precondition", "Un paiement est déjà déclaré pour cette commande.");
       }
+      // Tant que les frais ne sont pas fixés, le total n'est pas définitif : rien à payer encore.
+      if (commande.fraisAFixer) {
+        throw new HttpsError("failed-precondition", "Les frais de livraison ne sont pas encore fixés : attendez la confirmation de la commande.");
+      }
       pays = String(commande.pays || PAYS_DEFAUT);
       // Le montant est celui de la commande, jamais celui saisi.
       montant = Number(livraison?.montantAEncaisser ?? commande.total);

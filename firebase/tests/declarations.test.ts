@@ -121,6 +121,38 @@ describe("paiement d'une commande à la livraison", () => {
     expect((await wallet(u.uid)).solde).toBe(21120);
   });
 
+  it("après une déclaration, le total de la commande ne peut plus monter", async () => {
+    const u = await compte("fbo", { grade: "Manager (M)", idDistributeur: `221${Date.now() % 1e9}`, pays: SN });
+    const operateur = await compte("operateur", { pays: SN });
+    const { id } = await u.appeler("creerCommande", {
+      cleIdempotence: cle(), lignes: [{ produitId: produit, quantite: 2 }], pays: SN, pourQui: "moi", mode: "livraison",
+      clientNom: "Moussa", clientTelephone: "+221770000000", clientQuartier: "Plateau",
+    });
+    // Frais pas encore fixés : le total n'est pas définitif, on ne déclare pas encore.
+    expect(await codeErreur(u.appeler("declarerPaiement", { type: "commande", id, operateur: "Wave", reference: ref() })))
+      .toBe("functions/failed-precondition");
+    await operateur.appeler("avancerCommande", { id, frais: 1500 });
+
+    const { montant } = await u.appeler("declarerPaiement", { type: "commande", id, operateur: "Wave", reference: ref() });
+    expect(montant).toBe(45500);
+    const lignes = [{ produitId: produit, quantite: 2 }];
+    expect(await codeErreur(operateur.appeler("modifierCommande", { id, lignes, prixClient: 1_000_000 })))
+      .toBe("functions/failed-precondition");
+    expect(await codeErreur(operateur.appeler("fixerFraisExpedition", { id, frais: 2000 })))
+      .toBe("functions/failed-precondition");
+    expect((await commande(id)).total).toBe(45500);
+  });
+
+  it("la répartition refuse un total supérieur au paiement déclaré", async () => {
+    const { u, livreur, admin, id } = await enLivraison();
+    const { id: declaration } = await livreur.appeler("declarerPaiement", { type: "commande", id, operateur: "Wave", reference: ref() });
+    await terminer(livreur, id, 0);
+    await adminDb().doc(`orders/${id}`).update({ total: 1_000_000 }); // total changé par un chemin non prévu
+    expect(await codeErreur(admin.appeler("deciderDeclaration", { id: declaration, accepter: true }))).toBe("functions/failed-precondition");
+    expect((await commande(id)).repartition).toBeUndefined();
+    expect((await wallet(u.uid)).solde ?? 0).toBe(0);
+  });
+
   it("seuls le livreur de la mission et le distributeur de la commande déclarent", async () => {
     const { id } = await enLivraison();
     const intrus = await compte("livreur", { pays: SN });

@@ -79,6 +79,14 @@ export async function preparerRepartition(tx: Transaction, refCommande: Document
 
   // Encaissé = ce que paie le client + le complément pris sur le wallet (prix client trop bas).
   const complement = Number(commande.complementWallet ?? 0);
+  // Payé par mobile money : on ne répartit jamais plus que le montant réellement déclaré et vérifié.
+  const paiement = commande.paiement;
+  if (paiement?.mode === "mobile_money" && paiement.statut !== "refuse" && Number(paiement.montant) < Number(commande.total)) {
+    throw new HttpsError(
+      "failed-precondition",
+      `Le paiement déclaré (${paiement.montant} FCFA) est inférieur au total de la commande (${commande.total} FCFA) : répartition bloquée.`,
+    );
+  }
   const encaisse = Number(commande.total) + complement;
   const frais = Number(commande.fraisLivraison ?? 0);
   const commissionLivreur = livraison?.livreurId ? Math.min(Number(livraison.commission ?? 0), frais) : 0;
