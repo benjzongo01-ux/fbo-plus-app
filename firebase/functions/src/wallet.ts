@@ -307,8 +307,6 @@ export const demanderRetrait = onAppel("demanderRetrait", OPTIONS_PIN, async (re
   // ne suffit pas à vider le wallet.
   if (req.auth?.token.role === "fbo" && !(await ref.get()).exists) await exigerPinValide(uid, d.pin);
   const depuis = new Date(Date.now() - 24 * 3600 * 1000);
-  const recents = await db.collection("retraits").where("uid", "==", uid).where("creeLe", ">=", depuis).get();
-  const dejaRetire = recents.docs.filter((r) => r.data().statut !== "refuse").reduce((s, r) => s + Number(r.data().montant ?? 0), 0);
   const numerosConnus = new Set(
     (await db.collection("retraits").where("uid", "==", uid).where("statut", "==", "paye").limit(50).get()).docs.map((r) => r.data().numero),
   );
@@ -319,6 +317,10 @@ export const demanderRetrait = onAppel("demanderRetrait", OPTIONS_PIN, async (re
     const qui = await titulaire(tx, uid, req.auth?.token.role);
     const r = await reglages(tx);
     const wallet = await lireWallet(tx, uid);
+    // Retraits des 24 dernières heures lus dans la transaction : deux demandes simultanées
+    // ne peuvent plus voir le même total et dépasser ensemble le plafond du jour.
+    const recents = await tx.get(db.collection("retraits").where("uid", "==", uid).where("creeLe", ">=", depuis));
+    const dejaRetire = recents.docs.filter((x) => x.data().statut !== "refuse").reduce((s, x) => s + Number(x.data().montant ?? 0), 0);
     const montant = montantPositif(d.montant);
     if (montant < r.retraitMin || montant > r.retraitMax) {
       throw new HttpsError("invalid-argument", `Retrait entre ${fcfa(r.retraitMin)} et ${fcfa(r.retraitMax)}.`);

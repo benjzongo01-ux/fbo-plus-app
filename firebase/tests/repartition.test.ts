@@ -205,6 +205,18 @@ describe("sécurité des retraits", () => {
     expect((await adminDb().doc(`retraits/${id}`).get()).data()).toMatchObject({ nouveauNumero: true });
     expect(await codeErreur(u.appeler("demanderRetrait", { ...base, cleIdempotence: cle(), montant: 200000, pin: "4827" }))).toBe("functions/failed-precondition");
   });
+
+  it("des demandes simultanées ne dépassent pas ensemble le plafond de 24 heures", async () => {
+    const u = await compte("fbo", { pays: SN });
+    const sa = await compte("super_admin");
+    await sa.appeler("ajusterWallet", { uid: u.uid, montant: 1500000, motif: "Test plafond simultané" });
+    await u.appeler("definirPin", { pin: "4827" });
+    const base = { operateur: "Wave", numero: "771234567", pin: "4827", montant: 300000 };
+    const resultats = await Promise.all([1, 2, 3].map(() => codeErreur(u.appeler("demanderRetrait", { ...base, cleIdempotence: cle() }))));
+    expect(resultats.filter((r) => r === "aucune erreur")).toHaveLength(1); // 2 × 300 000 > 500 000
+    const crees = await adminDb().collection("retraits").where("uid", "==", u.uid).get();
+    expect(crees.docs.reduce((s, r) => s + Number(r.data().montant), 0)).toBeLessThanOrEqual(500000);
+  });
 });
 
 describe("prix au-dessus du prix public, envoyé comme réduction négative par l'application", () => {
