@@ -56,6 +56,22 @@ export const initialiserProfil = onAppel("initialiserProfil", OPTIONS_APPEL, asy
       role = "fbo";
     }
     await getAuth().setCustomUserClaims(uid, { ...compte.customClaims, role, ...(pays ? { pays } : {}) });
+  } else if (role === "fbo" && compte.email && compte.emailVerified) {
+    // Distributeur invité comme personnel alors que son adresse n'était pas encore prouvée :
+    // l'invitation s'applique maintenant que l'adresse est prouvée.
+    const refInvitation = db.doc(`invitations/${cleEmail(compte.email)}`);
+    const invitation = (await refInvitation.get()).data();
+    if (invitation) {
+      role = String(invitation.role);
+      pays = String(invitation.pays);
+      await getAuth().setCustomUserClaims(uid, { ...compte.customClaims, role, pays });
+      await db.doc(`users/${uid}`).set(
+        { role, pays, statut: "actif", ...(invitation.nom ? { nom: String(invitation.nom) } : {}) },
+        { merge: true },
+      );
+      await refInvitation.delete();
+      await journaliser("invitation_acceptee", uid, uid, { role, pays });
+    }
   }
 
   const ref = db.doc(`users/${uid}`);
@@ -270,7 +286,9 @@ export const inviterPersonnel = onAppel("inviterPersonnel", OPTIONS_APPEL, async
 
   const adresse = cleEmail(email);
   const existant = await getAuth().getUserByEmail(adresse).catch(() => null);
-  if (existant) {
+  // Un compte dont l'adresse n'est pas prouvée a pu être créé par n'importe qui avec cette adresse :
+  // on ne lui donne rien. L'invitation attend, et s'applique quand le propriétaire prouve l'adresse.
+  if (existant && existant.emailVerified) {
     if (existant.uid === appelant.uid) throw new HttpsError("permission-denied", "Vous ne pouvez pas changer votre propre rôle.");
     await getAuth().setCustomUserClaims(existant.uid, { ...existant.customClaims, role, pays });
     await getAuth().revokeRefreshTokens(existant.uid);
@@ -291,8 +309,8 @@ export const inviterPersonnel = onAppel("inviterPersonnel", OPTIONS_APPEL, async
     invitePar: appelant.uid,
     createdAt: FieldValue.serverTimestamp(),
   });
-  await journaliser("personnel_invite", appelant.uid, adresse, { role, pays });
-  return { role, invitation: true };
+  await journaliser("personnel_invite", appelant.uid, adresse, { role, pays, ...(existant ? { compteNonVerifie: existant.uid } : {}) });
+  return { role, invitation: true, ...(existant ? { compteNonVerifie: true } : {}) };
 });
 
 /** Change le pays d'un compte du personnel : réservé au super administrateur. */
