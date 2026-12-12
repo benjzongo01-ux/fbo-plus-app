@@ -1256,6 +1256,10 @@ export const ajusterStock = onAppel("ajusterStock", OPTIONS_APPEL, async (req) =
  * Recopie l'historique local des ventes. Ces ventes sont déjà conclues : elles ne touchent
  * pas au stock, et leurs montants d'époque sont conservés tels quels. Le relancer ne crée pas de doublon.
  */
+const IMPORT_QUANTITE_MAX = 1000;
+const IMPORT_PRIX_MAX = 5_000_000;
+const IMPORT_CC_MAX = 10;
+
 export const importerVentes = onAppel("importerVentes", OPTIONS_APPEL, async (req) => {
   const uid = exigerRole(req, ["fbo"]);
   const ventes = (req.data as Record<string, unknown> | null)?.ventes;
@@ -1267,18 +1271,28 @@ export const importerVentes = onAppel("importerVentes", OPTIONS_APPEL, async (re
   const lot = db.bulkWriter();
   for (const v of ventes as Record<string, unknown>[]) {
     const idLocal = texte(v.id, 40);
-    if (!/^\d+$/.test(idLocal) || !Array.isArray(v.lignes)) continue;
+    if (!/^\d+$/.test(idLocal) || !Array.isArray(v.lignes) || v.lignes.length === 0 || v.lignes.length > 100) continue;
+    // L'historique vient du téléphone : des valeurs hors limites gonfleraient les CC et le bénéfice
+    // (équipe, statistiques). Une vente invalide est ignorée, pas corrigée.
     const lignes = (v.lignes as Record<string, unknown>[]).map((l) => ({
       produitId: texte(l.produitRef, 80),
       ref: texte(l.produitRef, 80),
       nom: texte(l.produitNom, 120),
-      quantite: Number(l.quantite) || 0,
-      prixUnitaire: Number(l.prixUnitaire) || 0,
+      quantite: Number(l.quantite),
+      prixUnitaire: Number(l.prixUnitaire),
       cc: Number(l.ccUnitaire) || 0,
     }));
+    const ligneValide = (l: (typeof lignes)[number]) =>
+      Number.isInteger(l.quantite) && l.quantite >= 1 && l.quantite <= IMPORT_QUANTITE_MAX &&
+      Number.isFinite(l.prixUnitaire) && l.prixUnitaire >= 0 && l.prixUnitaire <= IMPORT_PRIX_MAX &&
+      Number.isFinite(l.cc) && l.cc >= 0 && l.cc <= IMPORT_CC_MAX;
+    if (!lignes.every(ligneValide)) continue;
     const sousTotal = lignes.reduce((s, l) => s + l.prixUnitaire * l.quantite, 0);
     const remiseGrade = Number(v.reductionPourcentage) || 0;
-    const date = Timestamp.fromMillis(Number(v.dateMillis) || Date.now());
+    if (remiseGrade < 0 || remiseGrade > Math.max(...Object.values(REMISES))) continue;
+    const millis = Number(v.dateMillis) || Date.now();
+    if (millis > Date.now()) continue;
+    const date = Timestamp.fromMillis(millis);
 
     lot.create(db.doc(`orders/import_${uid}_${idLocal}`), {
       fboId: uid,

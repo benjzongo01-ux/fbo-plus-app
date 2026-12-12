@@ -29,12 +29,17 @@ service firebase.storage {
     }
 
     // Reçus de validation scannés au siège : envoyés par le correspondant, lus par l'administration.
+    // Chacun reste dans son pays ; le super administrateur voit tout.
     match /recus/{pays}/{lotId}/{fichier} {
       allow read: if request.auth != null
-        && request.auth.token.role in ['correspondant', 'admin', 'super_admin'];
+        && (request.auth.token.role == 'super_admin'
+          || (request.auth.token.role in ['correspondant', 'admin']
+            && request.auth.token.get('pays', '') == pays));
       allow create: if request.auth != null
         && resource == null
-        && request.auth.token.role in ['correspondant', 'admin', 'super_admin']
+        && (request.auth.token.role == 'super_admin'
+          || (request.auth.token.role in ['correspondant', 'admin']
+            && request.auth.token.get('pays', '') == pays))
         && image();
     }
 

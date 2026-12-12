@@ -1,6 +1,6 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import { exigerRole } from "./commandes.js";
-import { db, OPTIONS_APPEL } from "./commun.js";
+import { db, journaliser, OPTIONS_APPEL } from "./commun.js";
 import { onAppel } from "./limites.js";
 
 /**
@@ -26,6 +26,15 @@ export const monEquipe = onAppel("monEquipe", OPTIONS_APPEL, async (req) => {
   const moi = (await db.doc(`users/${uid}`).get()).data();
   const monId = chiffres(moi?.idDistributeur);
   if (!monId) throw new HttpsError("failed-precondition", "Renseignez votre ID Forever dans votre profil.");
+  // L'ID Forever est déclaré par le distributeur : s'il est revendiqué par un autre compte, personne
+  // ne voit l'équipe tant que l'administration n'a pas tranché (sinon on lirait l'équipe d'autrui).
+  // Les applications enregistrent l'ID en chiffres seuls ; d'anciens profils l'ont par groupes de trois.
+  const formes = [...new Set([String(moi?.idDistributeur), monId, monId.replace(/(\d{3})(?=\d)/g, "$1-")])];
+  const memeId = await db.collection("users").where("idDistributeur", "in", formes).limit(5).get();
+  if (memeId.docs.some((u) => u.id !== uid && u.data().statut !== "supprime")) {
+    await journaliser("id_forever_conteste", uid, uid, { idDistributeur: String(moi?.idDistributeur ?? "") });
+    throw new HttpsError("failed-precondition", "Cet ID Forever est déjà utilisé par un autre compte. Contactez l'administration.");
+  }
 
   const debut = new Date();
   debut.setDate(1);

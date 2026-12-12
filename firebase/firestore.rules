@@ -54,7 +54,11 @@ service cloud.firestore {
         ])
         // L'ID Forever se renseigne une seule fois.
         && (!('idDistributeur' in champsModifies())
-          || resource.data.get('idDistributeur', '') == '');
+          || (resource.data.get('idDistributeur', '') == ''
+            && request.resource.data.idDistributeur is string
+            && request.resource.data.idDistributeur.matches('^[0-9]{6,20}$')))
+        // Le pays du personnel et des livreurs (affectation, périmètre) est fixé par l'administration.
+        && (!('pays' in champsModifies()) || role() == 'fbo');
     }
 
     // Le livreur partage sa dernière position (affectation au plus proche), rien d'autre.
