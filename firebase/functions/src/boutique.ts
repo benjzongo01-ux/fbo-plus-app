@@ -1,7 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { db, journaliser, OPTIONS_APPEL } from "./commun.js";
-import { onAppel } from "./limites.js";
+import { limiterDebit, onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
 
 /**
@@ -49,6 +49,10 @@ export const commanderEnBoutique = onAppel("commanderEnBoutique", OPTIONS_APPEL,
     lignes.push({ produitId, ref: String(produit.reference ?? produitId), nom: String(produit.nom), prixUnitaire: Number(produit.prix), quantite });
   }
   const total = lignes.reduce((s, l) => s + l.prixUnitaire * l.quantite, 0);
+
+  // Une nouvelle session anonyme repart à zéro : ces limites-là ne dépendent pas de la session.
+  await limiterDebit(`boutique_${fboId}`, "commandesRecuesBoutique");
+  await limiterDebit(`tel_${telephone}`, "commandesBoutiqueParNumero");
 
   const ref = db.collection("commandesBoutique").doc();
   await ref.create({

@@ -41,6 +41,10 @@ export const LIMITES: Record<string, Limite> = {
   soumettreQuiz: { max: 10, fenetreS: 600 },
   // Boutique publique : un appareil ne peut pas inonder un distributeur de fausses commandes.
   commanderEnBoutique: { max: 5, fenetreS: 600 },
+  // La session anonyme se renouvelle sans effort : on limite aussi par boutique et par numéro du client.
+  // (Pas par adresse IP : derrière les opérateurs mobiles, beaucoup de clients partagent la même.)
+  commandesRecuesBoutique: { max: 30, fenetreS: 3600 },
+  commandesBoutiqueParNumero: { max: 10, fenetreS: 3600 },
   // Administration : un centre d'appel enchaîne beaucoup d'actions, on reste large.
   avancerCommande: { max: 60, fenetreS: 60 },
   ajusterStock: { max: 60, fenetreS: 60 },
