@@ -530,7 +530,13 @@ fun FBONavigation() {
             composable("securite") {
                 SecuriteScreen(
                     authViewModel = authViewModel,
-                    onRetour = { navController.popBackStack() }
+                    onRetour = { navController.popBackStack() },
+                    onDeconnexion = {
+                        authViewModel.deconnecter()
+                        navController.navigate("connexion") {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
                 )
             }
         }

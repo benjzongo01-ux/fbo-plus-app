@@ -54,18 +54,38 @@ class SecureTokenStorage(context: Context) {
     }
 
     fun savePin(pin: String) {
-        prefs.edit().putString("pin_hash", hashPin(pin)).apply()
+        prefs.edit().putString("pin_hash", hashPin(pin)).putInt("pin_echecs", 0).apply()
     }
 
+    /**
+     * Vérifie le PIN localement, avec un nombre d'essais limité : sinon cet écran servirait à deviner
+     * le PIN du serveur (celui des retraits) sans jamais être bloqué. Après [ESSAIS_PIN_MAX] échecs
+     * de suite, le PIN local est effacé : il faut se reconnecter, et le serveur vérifie alors le PIN
+     * avec son propre blocage.
+     */
     fun verifyPin(pin: String): Boolean {
         val stored = prefs.getString("pin_hash", null) ?: return false
-        return stored == hashPin(pin)
+        if (pinBloque()) return false
+        val ok = MessageDigest.isEqual(stored.toByteArray(), hashPin(pin).toByteArray())
+        if (ok) {
+            prefs.edit().putInt("pin_echecs", 0).apply()
+        } else {
+            val echecs = prefs.getInt("pin_echecs", 0) + 1
+            prefs.edit().putInt("pin_echecs", echecs).apply()
+            if (echecs >= ESSAIS_PIN_MAX) prefs.edit().remove("pin_hash").apply()
+        }
+        return ok
     }
+
+    /** Trop d'essais : le PIN local est effacé, l'utilisateur doit se reconnecter. */
+    fun pinBloque(): Boolean = prefs.getInt("pin_echecs", 0) >= ESSAIS_PIN_MAX
+
+    fun essaisPinRestants(): Int = (ESSAIS_PIN_MAX - prefs.getInt("pin_echecs", 0)).coerceAtLeast(0)
 
     fun hasPin(): Boolean = prefs.getString("pin_hash", null) != null
 
     fun clearPin() {
-        prefs.edit().remove("pin_hash").apply()
+        prefs.edit().remove("pin_hash").remove("pin_echecs").apply()
     }
 
     // --- Préférence biométrie ---
@@ -90,5 +110,9 @@ class SecureTokenStorage(context: Context) {
 
     fun clearLastBackgroundTime() {
         prefs.edit().remove("last_background_time").apply()
+    }
+
+    companion object {
+        const val ESSAIS_PIN_MAX = 5
     }
 }
