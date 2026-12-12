@@ -15,8 +15,8 @@ let env: RulesTestEnvironment;
 // Le personnel travaille au Burkina Faso sauf indication contraire.
 const db = (uid: string, role?: string, pays = "Burkina Faso") =>
   env.authenticatedContext(uid, role ? { role, pays } : {}).firestore();
-const stockage = (uid: string, role?: string) =>
-  env.authenticatedContext(uid, role ? { role, pays: "Burkina Faso" } : {}).storage();
+const stockage = (uid: string, role?: string, pays = "Burkina Faso") =>
+  env.authenticatedContext(uid, role ? { role, pays } : {}).storage();
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({
@@ -182,6 +182,15 @@ describe("users", () => {
     await assertSucceeds(updateDoc(doc(d, "users/fbo1"), { idDistributeur: "226000", ville: "Ouaga" }));
     await assertFails(updateDoc(doc(d, "users/fbo1"), { idDistributeur: "999" }));
     await assertSucceeds(updateDoc(doc(d, "users/fbo1"), { ville: "Bobo" }));
+  });
+
+  it("seul un distributeur change lui-même son pays", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "users/liv1"), { nom: "Issa", role: "livreur", statut: "actif", pays: "Burkina Faso" });
+    });
+    await assertFails(updateDoc(doc(db("liv1", "livreur"), "users/liv1"), { pays: "Côte d'Ivoire" }));
+    await assertSucceeds(updateDoc(doc(db("liv1", "livreur"), "users/liv1"), { ville: "Ouaga" }));
+    await assertSucceeds(updateDoc(doc(db("fbo1", "fbo"), "users/fbo1"), { pays: "Côte d'Ivoire" }));
   });
 
   it("un utilisateur ne peut pas créer ni supprimer de profil", async () => {
@@ -384,6 +393,16 @@ describe("Cloud Storage", () => {
     await assertFails(uploadBytes(ref(liv, "deliveries/d1/liv1/preuve.png"), image, meta));
     await assertFails(uploadBytes(ref(liv, "deliveries/d1/liv2/preuve.png"), image, meta));
     await assertFails(getBytes(ref(stockage("fbo1", "fbo"), "deliveries/d1/liv1/preuve.png")));
+  });
+
+  it("un reçu de validation reste dans le pays du correspondant", async () => {
+    const bf = stockage("cor1", "correspondant");
+    const ci = stockage("cor2", "correspondant", "Côte d'Ivoire");
+    await assertSucceeds(uploadBytes(ref(bf, "recus/Burkina Faso/l1/scan.png"), image, meta));
+    await assertFails(uploadBytes(ref(ci, "recus/Burkina Faso/l1/autre.png"), image, meta));
+    await assertFails(getBytes(ref(ci, "recus/Burkina Faso/l1/scan.png")));
+    await assertSucceeds(getBytes(ref(stockage("a", "admin"), "recus/Burkina Faso/l1/scan.png")));
+    await assertSucceeds(getBytes(ref(stockage("sa", "super_admin", "Côte d'Ivoire"), "recus/Burkina Faso/l1/scan.png")));
   });
 
   it("un fichier qui n'est pas une image est refusé", async () => {

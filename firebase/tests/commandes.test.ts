@@ -840,6 +840,11 @@ describe("mon équipe", () => {
     expect(r.ccEquipe).toBe(0.43);
     // Un inconnu n'obtient pas l'équipe d'un autre : chacun ne voit que la sienne.
     expect((await filleul.appeler("monEquipe")).equipe).toEqual([]);
+
+    // Un compte qui déclare l'ID Forever d'un autre ne voit pas son équipe, et l'autre non plus.
+    const usurpateur = await compte("fbo", { idDistributeur: "226111000111" });
+    expect(await codeErreur(usurpateur.appeler("monEquipe"))).toBe("functions/failed-precondition");
+    expect(await codeErreur(parrain.appeler("monEquipe"))).toBe("functions/failed-precondition");
   });
 });
 
@@ -1207,5 +1212,20 @@ describe("ajusterStock et importerVentes", () => {
     const c = await commande(`import_${u.uid}_1793926000000`);
     expect(c).toMatchObject({ total: 44000, statut: "livree", beneficeFbo: 15400, source: "import_local" });
     expect((await stock()).disponible).toBe(10);
+  });
+
+  it("ignore les ventes importées hors limites (quantité, prix, CC, remise, date future)", async () => {
+    const u = await fbo();
+    const base = { titre: "Vente", dateMillis: 1793926000000, reductionPourcentage: 35 };
+    const ligne = { produitRef: "15", produitNom: "Pulpe", quantite: 2, prixUnitaire: 22000, ccUnitaire: 0.1 };
+    const ventes = [
+      { ...base, id: "1", lignes: [{ ...ligne, quantite: 1e9 }] },
+      { ...base, id: "2", lignes: [{ ...ligne, prixUnitaire: -5 }] },
+      { ...base, id: "3", lignes: [{ ...ligne, ccUnitaire: 5000 }] },
+      { ...base, id: "4", reductionPourcentage: 90, lignes: [ligne] },
+      { ...base, id: "5", dateMillis: Date.now() + 86400000, lignes: [ligne] },
+      { ...base, id: "6", lignes: [ligne] },
+    ];
+    expect((await u.appeler("importerVentes", { ventes })).importees).toBe(1);
   });
 });
