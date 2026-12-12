@@ -1,6 +1,6 @@
 import { orderBy } from "firebase/firestore";
 import { useState } from "react";
-import { dateCourte, Etat, fcfa, filtrePays, useAction, useCollection, type Doc } from "../commun";
+import { champCsv, dateCourte, Etat, fcfa, filtrePays, useAction, useCollection, type Doc } from "../commun";
 import { appeler } from "../firebase";
 import { useSession } from "../session";
 
@@ -192,7 +192,7 @@ function regrouper(lignes: Doc[] = []) {
 
 /** Fichier CSV lisible par Excel (séparateur « ; » et accents corrects). */
 function exporterExcel(lots: Doc[]) {
-  const champ = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const champ = champCsv;
   const lignes = [["ID Forever", "Nom", "Téléphone", "Pays", "Réf.", "Produit", "Quantité", "Prix unitaire", "CC"].join(";")];
   for (const lot of lots) {
     for (const l of regrouper(lot.lignes)) {

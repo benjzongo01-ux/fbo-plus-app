@@ -139,7 +139,12 @@ private fun nomComplet(p: Profil) = listOf(p.prenom, p.nom).filter { it.isNotBla
 
 /** Fichier CSV lisible par Excel (séparateur « ; », accents corrects). */
 private fun rapportExcel(context: Context, profil: Profil, mois: String, commandes: List<Commande>, equipe: List<MembreEquipe>): File {
-    fun champ(v: Any?) = "\"" + v.toString().replace("\"", "\"\"") + "\""
+    // Un nom saisi par un tiers qui commence par = + - @ serait exécuté comme formule par Excel.
+    fun champ(v: Any?): String {
+        var t = v?.toString().orEmpty()
+        if (t.isNotEmpty() && t[0] in "=+-@\t\r" && !Regex("^[-+]?\\d+([.,]\\d+)?$").matches(t)) t = "'$t"
+        return "\"" + t.replace("\"", "\"\"") + "\""
+    }
     val lignes = mutableListOf("Rapport FBO+ ${champ(mois)};${champ(nomComplet(profil))};ID ${profil.idDistributeur}", "")
     lignes += "Date;Commande;Statut;CA (FCFA);Bénéfice (FCFA);CC"
     commandes.sortedBy { it.dateMillis }.forEach {
