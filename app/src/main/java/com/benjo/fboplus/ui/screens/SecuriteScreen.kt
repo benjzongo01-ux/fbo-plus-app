@@ -31,6 +31,7 @@ private enum class EtapeChangementPin { AUCUNE, ANCIEN, NOUVEAU, CONFIRMATION }
 fun SecuriteScreen(
     authViewModel: AuthViewModel,
     onRetour: () -> Unit,
+    onDeconnexion: () -> Unit,
 ) {
 val context = LocalContext.current
     val activity = context as FragmentActivity
@@ -64,8 +65,12 @@ val context = LocalContext.current
                         saisieActuelle = ""
                         etapePin = EtapeChangementPin.NOUVEAU
                         messageErreur = null
+                    } else if (storage.pinBloque()) {
+                        // Trop d'essais : la session est fermée, reconnexion obligatoire.
+                        reinitialiserFlowPin()
+                        onDeconnexion()
                     } else {
-                        messageErreur = "Code incorrect. Réessayez."
+                        messageErreur = "Code incorrect. Essais restants : ${storage.essaisPinRestants()}."
                         saisieActuelle = ""
                     }
                 }

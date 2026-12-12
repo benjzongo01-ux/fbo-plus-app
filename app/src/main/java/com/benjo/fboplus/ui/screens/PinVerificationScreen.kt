@@ -47,6 +47,10 @@ fun PinVerificationScreen(
 
     // Proposer la biométrie automatiquement à l'ouverture, si activée
     LaunchedEffect(Unit) {
+        if (storage.pinBloque()) {
+            onOublie()
+            return@LaunchedEffect
+        }
         if (biometrieDisponible) lancerBiometrie()
     }
 
@@ -62,8 +66,11 @@ fun PinVerificationScreen(
             if (currentInput.length == 4) {
                 if (storage.verifyPin(currentInput)) {
                     onVerifie()
+                } else if (storage.pinBloque()) {
+                    // Trop d'essais : reconnexion obligatoire (Google ou email), le PIN est revérifié par le serveur.
+                    onOublie()
                 } else {
-                    errorMessage = "Code incorrect. Réessayez."
+                    errorMessage = "Code incorrect. Essais restants : ${storage.essaisPinRestants()}."
                     numeroErreur++
                     currentInput = ""
                 }
