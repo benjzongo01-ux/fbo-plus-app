@@ -182,6 +182,31 @@ describe("inviterPersonnel", () => {
     expect((await getFirestore().doc(`invitations/${email}`).get()).exists).toBe(true);
   });
 
+  it("un compte existant dont l'adresse n'est pas prouvée ne reçoit pas le rôle ; l'invitation attend la preuve", async () => {
+    const sa = await compte("super_admin");
+    // Compte créé d'avance par un tiers, adresse non vérifiée, sans rôle.
+    const email = adresse();
+    const tiers = await compte(undefined, false, email, false);
+    expect(await sa.appeler("inviterPersonnel", { email, nom: "Awa", role: "admin", pays: "Burkina Faso" }))
+      .toMatchObject({ invitation: true, compteNonVerifie: true });
+    expect((await getAuth().getUser(tiers.uid)).customClaims?.role).toBeUndefined();
+    expect(await codeErreur(tiers.appeler("initialiserProfil"))).toBe("functions/failed-precondition");
+    // Le propriétaire prouve ensuite l'adresse : l'invitation s'applique.
+    await getAuth().updateUser(tiers.uid, { emailVerified: true });
+    expect((await tiers.appeler("initialiserProfil")).role).toBe("admin");
+
+    // Distributeur dont l'adresse n'est pas prouvée : il reste distributeur jusqu'à la preuve.
+    const email2 = adresse();
+    const fbo = await compte("fbo", false, email2, false);
+    expect(await sa.appeler("inviterPersonnel", { email: email2, nom: "Issa", role: "operateur", pays: "Burkina Faso" }))
+      .toMatchObject({ invitation: true });
+    expect((await fbo.appeler("initialiserProfil")).role).toBe("fbo");
+    await getAuth().updateUser(fbo.uid, { emailVerified: true });
+    expect((await fbo.appeler("initialiserProfil")).role).toBe("operateur");
+    expect((await getAuth().getUser(fbo.uid)).customClaims).toMatchObject({ role: "operateur", pays: "Burkina Faso" });
+    expect((await getFirestore().doc(`users/${fbo.uid}`).get()).data()).toMatchObject({ role: "operateur", nom: "Issa" });
+  });
+
   it("une adresse qui a déjà un compte reçoit le rôle aussitôt ; adresse et rôle sont vérifiés", async () => {
     const sa = await compte("super_admin");
     const email = adresse();
