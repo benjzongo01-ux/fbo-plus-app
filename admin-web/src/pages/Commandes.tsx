@@ -1,6 +1,6 @@
 import { orderBy, where } from "firebase/firestore";
 import { useEffect, useState } from "react";
-import { dateCourte, Etat, fcfa, filtrePays, LIBELLES_STATUTS, useAction, useCollection, type Doc } from "../commun";
+import { champCsv, dateCourte, Etat, fcfa, filtrePays, LIBELLES_STATUTS, useAction, useCollection, type Doc } from "../commun";
 import { appeler } from "../firebase";
 import { useSession } from "../session";
 
@@ -397,7 +397,7 @@ function DetailCommande({ commande }: { commande: Doc }) {
 
 /** Commandes affichées, en fichier CSV lisible par Excel. */
 function exporterCommandes(commandes: Doc[]) {
-  const champ = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const champ = champCsv;
   const lignes = [["Date", "Pour", "ID Forever", "Type", "Pays", "Client", "Téléphone", "Adresse", "Produits", "Total", "CC", "Statut"].join(";")];
   for (const c of commandes) {
     lignes.push(

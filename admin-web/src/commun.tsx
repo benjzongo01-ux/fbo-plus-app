@@ -125,3 +125,13 @@ export function useAction() {
 
   return { enCours, erreur, lancer };
 }
+
+/**
+ * Cellule CSV pour Excel. Un texte saisi par un tiers (nom, adresse…) qui commence par = + - @
+ * serait exécuté comme une formule à l'ouverture : on le préfixe d'une apostrophe. Les nombres restent tels quels.
+ */
+export function champCsv(v: unknown): string {
+  let texte = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(texte) && !/^[-+]?\d+([.,]\d+)?$/.test(texte)) texte = "'" + texte;
+  return `"${texte.replace(/"/g, '""')}"`;
+}

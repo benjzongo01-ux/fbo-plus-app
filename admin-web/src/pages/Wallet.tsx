@@ -1,7 +1,7 @@
 import { where } from "firebase/firestore";
 import { getDownloadURL, ref } from "firebase/storage";
 import { useEffect, useState } from "react";
-import { dateCourte, Etat, fcfa, filtrePays, LIBELLES_ROLES, useAction, useCollection, type Doc } from "../commun";
+import { champCsv, dateCourte, Etat, fcfa, filtrePays, LIBELLES_ROLES, useAction, useCollection, type Doc } from "../commun";
 import { appeler, stockage } from "../firebase";
 import { useSession } from "../session";
 
@@ -204,7 +204,7 @@ function exporterRetraits(retraits: Doc[], operateur: string) {
     return;
   }
   const lignes = [["numero", "montant", "nom", "reference"], ...retraits.map((r) => [r.numero, String(r.montant), r.nom ?? "", r.id])];
-  const csv = lignes.map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\r\n");
+  const csv = lignes.map((l) => l.map(champCsv).join(";")).join("\r\n");
   const lien = document.createElement("a");
   lien.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
   lien.download = `retraits-${operateur.replace(/\s+/g, "-").toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`;
