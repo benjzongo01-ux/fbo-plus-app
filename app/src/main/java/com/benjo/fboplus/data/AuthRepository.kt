@@ -71,7 +71,14 @@ class AuthRepository(
         auth.signInWithCustomToken(data["jeton"] as String).await()
     }
 
-    fun deconnecter() = auth.signOut()
+    /**
+     * Le jeton de notification de l'appareil est invalidé à la déconnexion : le prochain compte
+     * connecté sur ce téléphone en reçoit un nouveau, et l'ancien ne peut plus être réattribué.
+     */
+    fun deconnecter() {
+        if (!BuildConfig.EMULATEUR_FIREBASE) runCatching { com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken() }
+        auth.signOut()
+    }
 
     suspend fun initialiserProfil(): ProfilSession {
         val data = appeler("initialiserProfil", emptyMap())
