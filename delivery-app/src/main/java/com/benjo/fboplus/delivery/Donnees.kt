@@ -198,7 +198,11 @@ class DepotAuth {
         return null
     }
 
-    fun deconnecter() = auth.signOut()
+    /** Le jeton de notification est invalidé : le compte suivant sur ce téléphone en reçoit un nouveau. */
+    fun deconnecter() {
+        if (!BuildConfig.EMULATEUR_FIREBASE) runCatching { com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken() }
+        auth.signOut()
+    }
 }
 
 /** Réduit la photo sous la limite de 5 Mo fixée par les règles Storage. */
