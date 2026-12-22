@@ -55,9 +55,13 @@ fun FeuillePin(onFermer: () -> Unit) {
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onFermer, containerColor = Carte) {
+    ModalBottomSheet(
+        onDismissRequest = onFermer,
+        containerColor = Carte,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 28.dp).imePadding(),
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Mon code PIN", color = Texte, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -77,6 +81,7 @@ fun FeuillePin(onFermer: () -> Unit) {
 
 @Composable
 private fun FormulairePin(aPin: Boolean, onFait: () -> Unit) {
+    JamaisEnregistrer()
     val portee = rememberCoroutineScope()
     var oublie by remember { mutableStateOf(false) }
     var actuel by remember { mutableStateOf("") }

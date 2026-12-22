@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -283,9 +284,14 @@ fun FeuilleDepot(
     val valeur = montantCommande ?: montant.toLongOrNull() ?: 0L
     val valide = valeur > 0 && choisi != null && reference.trim().length >= 4
 
-    ModalBottomSheet(onDismissRequest = onFermer, containerColor = WSurface) {
+    ModalBottomSheet(
+        onDismissRequest = onFermer,
+        containerColor = WSurface,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        // Le clavier ouvert, tout reste accessible en faisant défiler.
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp).imePadding(),
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(if (montantCommande != null) "Payer la commande" else "Déposer", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -462,8 +468,12 @@ private fun FeuilleOperation(
     val valide = valeur > 0 && numero.count(Char::isDigit) >= 8 && operateur.isNotBlank() && (depot || valeur <= disponible) &&
         (depot || pin.length == 4)
 
-    ModalBottomSheet(onDismissRequest = onFermer, containerColor = WSurface) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp).imePadding()) {
+    ModalBottomSheet(
+        onDismissRequest = onFermer,
+        containerColor = WSurface,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
             Text(if (depot) "Déposer" else "Retirer", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 if (depot) "Alimentez votre wallet par mobile money." else "Disponible : ${fcfa(disponible)}",
@@ -500,6 +510,7 @@ private fun FeuilleOperation(
             Spacer(Modifier.height(16.dp))
             Champ(numero, { numero = it.filter { c -> c.isDigit() || c == ' ' || c == '+' }.take(20) }, "Numéro $operateur ($indicatif)", KeyboardType.Phone)
             if (!depot) {
+                JamaisEnregistrer()
                 Spacer(Modifier.height(16.dp))
                 // Chaque retrait est confirmé par le code PIN, vérifié par le serveur.
                 OutlinedTextField(

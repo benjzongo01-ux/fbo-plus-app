@@ -2,10 +2,12 @@ package com.benjo.fboplus.delivery
 
 import android.app.Activity
 import android.content.pm.ApplicationInfo
+import android.view.View
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 
 private var ecransOuverts = 0
 
@@ -24,5 +26,18 @@ fun EcranProtege() {
         onDispose {
             if (--ecransOuverts == 0) activite.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+}
+
+/**
+ * À poser dans l'écran ou la feuille qui contient un code PIN : Google et les gestionnaires de mots de passe
+ * n'en voient plus les champs, et ne proposent donc pas d'enregistrer le code. Une feuille a sa propre fenêtre.
+ */
+@Composable
+fun JamaisEnregistrer() {
+    val fenetre = LocalView.current.rootView
+    DisposableEffect(fenetre) {
+        fenetre.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        onDispose { fenetre.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_AUTO }
     }
 }
