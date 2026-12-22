@@ -28,9 +28,11 @@ const creer = (u: Compte, plus: object = {}) =>
 const EXPEDITION = { mode: "expedition", villeExpedition: "Kédougou", destinataireNom: "Issa", destinataireTelephone: "+221770000001" };
 const recharger = (u: Compte, operateurMobile: string, montant = 100000) =>
   u.appeler("declarerPaiement", { type: "recharge", cleIdempotence: cle(), montant, operateur: operateurMobile, reference: reference() });
-/** Un livreur retire sans PIN : le plus court chemin pour tester les retraits. */
-const retirer = async (l: Compte, montant: number) =>
-  (await l.appeler("demanderRetrait", { cleIdempotence: cle(), montant, operateur: "Wave", numero: "770000002" })).id as string;
+/** Un livreur retire avec son code PIN. */
+const retirer = async (l: Compte, montant: number) => {
+  if (!(await lire(`userSecrets/${l.uid}`))) await l.appeler("definirPin", { pin: "4827" });
+  return (await l.appeler("demanderRetrait", { cleIdempotence: cle(), montant, operateur: "Wave", numero: "770000002", pin: "4827" })).id as string;
+};
 
 beforeAll(async () => {
   preparerAdmin();
@@ -56,7 +58,8 @@ describe("monnaie : les wallets sont en francs CFA", () => {
     expect(r).toBe("functions/unavailable");
     const l = await compte("livreur", { pays: "Guinée" });
     await remplir(l.uid, 20000);
-    expect(await codeErreur(l.appeler("demanderRetrait", { cleIdempotence: cle(), montant: 10000, operateur: "Orange Money", numero: "620000000" }))).toBe("functions/unavailable");
+    await l.appeler("definirPin", { pin: "4827" });
+    expect(await codeErreur(l.appeler("demanderRetrait", { cleIdempotence: cle(), montant: 10000, operateur: "Orange Money", numero: "620000000", pin: "4827" }))).toBe("functions/unavailable");
   });
 });
 

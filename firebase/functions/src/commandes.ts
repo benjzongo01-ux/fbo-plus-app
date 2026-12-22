@@ -322,6 +322,13 @@ async function preparerReservations(tx: Transaction, entrepot: string, ecarts: M
   };
 }
 
+/** Espèces des clients qu'un livreur peut garder avant de les remettre : au-delà, plus de nouvelle mission. */
+export const plafondEspeces = (tarifs: FirebaseFirestore.DocumentData | undefined) => Number(tarifs?.plafondEspeces ?? 200_000);
+
+/** Ce qu'il a encaissé en main propre et pas encore remis. */
+export const especesNonRemises = (livraisons: FirebaseFirestore.DocumentData[]) =>
+  livraisons.filter((l) => l.especesRemises === false).reduce((s, l) => s + Number(l.montantEncaisse ?? 0), 0);
+
 /**
  * Frais de livraison et commission du livreur : chaque pays a les siens (tarifsPays/{pays}).
  * Les anciens tarifs communs (parametres/tarifs) servent tant qu'un pays n'a pas réglé les siens.
@@ -341,6 +348,7 @@ async function tarifsDuPays(tx: Transaction, pays: string) {
     commissionLivreur: Number(t.commissionLivreur ?? 0),
     // Frais d'une validation sur l'ID (traitement au siège), 2 000 FCFA par défaut.
     fraisValidation: Number(t.fraisValidation ?? 2000),
+    plafondEspeces: plafondEspeces(t),
   };
 }
 
@@ -952,6 +960,14 @@ export async function affecterLivreur(
   }
 
   const tarifs = await tarifsDuPays(tx, commande.pays);
+  const gardees = await tx.get(db.collection("deliveries").where("livreurId", "==", livreurId).where("especesRemises", "==", false));
+  const especes = especesNonRemises(gardees.docs.map((g) => g.data()));
+  if (especes > tarifs.plafondEspeces) {
+    throw new HttpsError(
+      "failed-precondition",
+      `Ce livreur garde déjà ${especes} FCFA d'espèces : il doit les remettre avant une nouvelle mission.`,
+    );
+  }
   tx.update(ref, {
     statut: "assignee",
     livreurId,

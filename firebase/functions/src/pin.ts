@@ -11,7 +11,8 @@ const PIN_PEPPER = defineSecret("PIN_PEPPER");
 export const OPTIONS_PIN = { ...OPTIONS_APPEL, secrets: [PIN_PEPPER] };
 
 const ESSAIS_MAX = 5;
-const BLOCAGE_MS = 15 * 60 * 1000;
+/** Durée du blocage : 15 minutes, puis 1 heure, puis 24 heures tant que le bon code n'est pas donné. */
+const BLOCAGES_MS = [15 * 60 * 1000, 3600 * 1000, 24 * 3600 * 1000];
 const FRAICHEUR_OTP_S = 5 * 60;
 /** PIN remplacé sans l'ancien : le vrai propriétaire a ce délai pour réagir avant tout retrait. */
 const ATTENTE_RETRAIT_MS = 24 * 3600 * 1000;
@@ -29,6 +30,13 @@ function lirePin(valeur: unknown): string {
   return valeur;
 }
 
+/** Les premiers codes qu'un voleur essaierait : 0000, 1111, 1234, 4321… */
+function refuserPinFacile(pin: string) {
+  if (/^(\d)\1{3}$/.test(pin) || "0123456789".includes(pin) || "9876543210".includes(pin)) {
+    throw new HttpsError("invalid-argument", "Ce code est trop facile à deviner. Choisissez-en un autre.");
+  }
+}
+
 const empreinte = (pin: string, sel: Buffer) => deriver(pin + PIN_PEPPER.value(), sel, 32);
 
 /** Compare le PIN et tient le compteur d'échecs, partagé par toutes les vérifications. */
@@ -38,7 +46,7 @@ async function controlerPin(uid: string, pin: string) {
   // La transaction empêche des essais parallèles de contourner le compteur d'échecs.
   const resultat = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists) throw new HttpsError("failed-precondition", "Aucun PIN défini.");
+    if (!snap.exists) throw new HttpsError("failed-precondition", "Aucun code PIN défini : créez-le d'abord.");
 
     const s = snap.data()!;
     const bloqueJusqua = s.bloqueJusqua as Timestamp | null;
@@ -50,16 +58,15 @@ async function controlerPin(uid: string, pin: string) {
     const calcule = await empreinte(pin, Buffer.from(s.sel as string, "base64"));
 
     if (timingSafeEqual(attendu, calcule)) {
-      tx.update(ref, { echecs: 0, bloqueJusqua: null });
+      tx.update(ref, { echecs: 0, blocages: 0, bloqueJusqua: null });
       return { valide: true, essaisRestants: ESSAIS_MAX };
     }
 
     const echecs = Number(s.echecs ?? 0) + 1;
     if (echecs >= ESSAIS_MAX) {
-      tx.update(ref, {
-        echecs: 0,
-        bloqueJusqua: Timestamp.fromMillis(Date.now() + BLOCAGE_MS),
-      });
+      const blocages = Number(s.blocages ?? 0);
+      const duree = BLOCAGES_MS[Math.min(blocages, BLOCAGES_MS.length - 1)];
+      tx.update(ref, { echecs: 0, blocages: blocages + 1, bloqueJusqua: Timestamp.fromMillis(Date.now() + duree) });
       return { valide: false, essaisRestants: 0 };
     }
     tx.update(ref, { echecs });
@@ -68,6 +75,13 @@ async function controlerPin(uid: string, pin: string) {
 
   if (!resultat.valide && resultat.essaisRestants === 0) {
     await journaliser("pin_bloque", uid, uid);
+    await notifier(
+      uid,
+      "Code PIN bloqué",
+      "Plusieurs faux codes PIN viennent d'être essayés sur votre compte. Si ce n'est pas vous, contactez tout de suite FBO+.",
+      "",
+      `pinbloque_${Date.now()}`,
+    ).catch(() => {});
   }
   return resultat;
 }
@@ -81,7 +95,7 @@ export async function exigerPinValide(uid: string, valeur: unknown) {
   if (!r.valide) {
     throw new HttpsError(
       r.essaisRestants === 0 ? "resource-exhausted" : "permission-denied",
-      r.essaisRestants === 0 ? "Trop d'essais. Réessayez dans 15 minutes." : `Code PIN incorrect. Essais restants : ${r.essaisRestants}.`,
+      r.essaisRestants === 0 ? "Trop d'essais. Réessayez plus tard." : `Code PIN incorrect. Essais restants : ${r.essaisRestants}.`,
     );
   }
 }
@@ -106,6 +120,7 @@ export const definirPin = onAppel("definirPin", OPTIONS_PIN, async (req) => {
   const uid = exigerConnexion(req);
   const { pin: valeur, pinActuel } = (req.data ?? {}) as { pin?: unknown; pinActuel?: unknown };
   const pin = lirePin(valeur);
+  refuserPinFacile(pin);
 
   const ref = db.doc(`userSecrets/${uid}`);
   const avant = (await ref.get()).data();

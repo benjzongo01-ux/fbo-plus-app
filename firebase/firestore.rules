@@ -222,7 +222,10 @@ service cloud.firestore {
 
     // Jetons d'appareil : chacun n'enregistre que le sien, seules les fonctions les lisent.
     match /fcmTokens/{token} {
-      allow create, update: if connecte() && request.resource.data.userId == request.auth.uid;
+      allow create, update: if role() != ''
+        && token.size() <= 1000
+        && request.resource.data.keys().hasOnly(['userId'])
+        && request.resource.data.userId == request.auth.uid;
       allow delete: if connecte() && resource.data.userId == request.auth.uid;
     }
 
@@ -336,6 +339,6 @@ service cloud.firestore {
       allow read: if estSuperAdmin();
     }
 
-    // userSecrets (empreintes de PIN) : aucune règle, donc jamais lisible par un client.
+    // userSecrets (empreintes de PIN), codesEmail, appareilsReconnus : aucune règle, donc jamais lisible par un client.
   }
 }

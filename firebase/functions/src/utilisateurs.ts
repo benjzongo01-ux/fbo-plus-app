@@ -2,6 +2,7 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { HttpsError } from "firebase-functions/v2/https";
+import { oublierAppareils } from "./codeEmail.js";
 import { onAppel } from "./limites.js";
 import {
   db,
@@ -263,6 +264,9 @@ export const supprimerCompte = onAppel("supprimerCompte", OPTIONS_APPEL, async (
 
   // Photos de la pièce d'identité (livreurs) : effacées d'abord, un échec se voit et se relance.
   await getStorage().bucket().deleteFiles({ prefix: `kyc/${uid}/` });
+
+  const email = (await getAuth().getUser(uid).catch(() => null))?.email;
+  if (email) await oublierAppareils(email);
 
   await getAuth()
     .deleteUser(uid)

@@ -89,7 +89,7 @@ private fun fcfa(n: Long) = "%,d FCFA".format(Locale.FRANCE, n).replace(' ', '
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WalletScreen(onRetour: (() -> Unit)? = null, demanderPin: Boolean = false) {
+fun WalletScreen(onRetour: (() -> Unit)? = null, onPin: (() -> Unit)? = null) {
     EcranProtege()
     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
     val db = remember { FirebaseFirestore.getInstance() }
@@ -237,7 +237,7 @@ fun WalletScreen(onRetour: (() -> Unit)? = null, demanderPin: Boolean = false) {
             disponible = solde,
             operateurs = OPERATEURS_PAYS[pays] ?: emptyList(),
             indicatif = INDICATIFS[pays] ?: "",
-            demanderPin = demanderPin,
+            onPin = onPin?.let { ouvrir -> { feuille = null; ouvrir() } },
             onFermer = { feuille = null },
             onValider = { montant, operateur, numero, pin, surErreur ->
                 portee.launch {
@@ -448,7 +448,7 @@ private fun FeuilleOperation(
     disponible: Long,
     operateurs: List<String>,
     indicatif: String,
-    demanderPin: Boolean,
+    onPin: (() -> Unit)?,
     onFermer: () -> Unit,
     onValider: (montant: Long, operateur: String, numero: String, pin: String, surErreur: (String) -> Unit) -> Unit
 ) {
@@ -460,7 +460,7 @@ private fun FeuilleOperation(
     var enCours by remember { mutableStateOf(false) }
     val valeur = montant.toLongOrNull() ?: 0L
     val valide = valeur > 0 && numero.count(Char::isDigit) >= 8 && operateur.isNotBlank() && (depot || valeur <= disponible) &&
-        (!demanderPin || pin.length == 4)
+        (depot || pin.length == 4)
 
     ModalBottomSheet(onDismissRequest = onFermer, containerColor = WSurface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp).imePadding()) {
@@ -499,7 +499,7 @@ private fun FeuilleOperation(
             }
             Spacer(Modifier.height(16.dp))
             Champ(numero, { numero = it.filter { c -> c.isDigit() || c == ' ' || c == '+' }.take(20) }, "Numéro $operateur ($indicatif)", KeyboardType.Phone)
-            if (demanderPin) {
+            if (!depot) {
                 Spacer(Modifier.height(16.dp))
                 // Chaque retrait est confirmé par le code PIN, vérifié par le serveur.
                 OutlinedTextField(
@@ -517,6 +517,13 @@ private fun FeuilleOperation(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (onPin != null) {
+                    Text(
+                        "Créer, changer ou retrouver mon code PIN",
+                        color = WOr, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable(onClick = onPin).padding(vertical = 10.dp)
+                    )
+                }
             }
             erreur?.let { Text(it, color = WRouge, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 10.dp)) }
             Spacer(Modifier.height(20.dp))

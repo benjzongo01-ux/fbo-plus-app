@@ -1,7 +1,7 @@
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
-import { affecterLivreur, exigerRole } from "./commandes.js";
+import { affecterLivreur, especesNonRemises, exigerRole, plafondEspeces } from "./commandes.js";
 import { db, exigerMemePays, journaliser, MAX_INSTANCES, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
 
@@ -39,19 +39,24 @@ const normaliser = (s: unknown) =>
 
 export async function classerLivreurs(commande: FirebaseFirestore.DocumentData): Promise<Proposition[]> {
   const pays = commande.pays || PAYS_DEFAUT;
-  const [livreurs, livraisons, entrepot] = await Promise.all([
+  const [livreurs, livraisons, entrepot, tarifs, tarifsCommuns] = await Promise.all([
     db.collection("users").where("role", "==", "livreur").where("pays", "==", pays).get(),
     db.collection("deliveries").where("pays", "==", pays).get(),
     db.doc(`warehouses/${commande.entrepotId}`).get(),
+    db.doc(`tarifsPays/${pays}`).get(),
+    db.doc("parametres/tarifs").get(),
   ]);
   const positionEntrepot = entrepot.data()?.position as Position | undefined;
   const quartier = normaliser(commande.client?.quartier ?? commande.zone?.nom);
+
+  const plafond = plafondEspeces(tarifs.exists ? tarifs.data() : tarifsCommuns.data());
 
   const propositions: Proposition[] = [];
   for (const doc of livreurs.docs) {
     const l = doc.data();
     if (l.statut !== "actif" || l.kyc?.statut !== "valide") continue;
     const siennes = livraisons.docs.map((d) => d.data()).filter((d) => d.livreurId === doc.id);
+    if (especesNonRemises(siennes) > plafond) continue; // il doit d'abord remettre l'argent des clients
     const enCours = siennes.filter((d) => ["assignee", "en_livraison"].includes(d.statut));
     const livrees = siennes.filter((d) => d.statut === "livree").length;
     const terminees = livrees + siennes.filter((d) => d.statut === "retournee").length;
@@ -105,7 +110,7 @@ export const affecterMeilleurLivreur = onAppel("affecterMeilleurLivreur", OPTION
   if (!commande) throw new HttpsError("not-found", "Commande introuvable.");
   exigerMemePays(req, commande.pays);
   const [meilleur] = await classerLivreurs(commande);
-  if (!meilleur) throw new HttpsError("failed-precondition", "Aucun livreur actif dans ce pays.");
+  if (!meilleur) throw new HttpsError("failed-precondition", "Aucun livreur disponible dans ce pays.");
 
   await db.runTransaction(async (tx) => {
     const actuelle = (await tx.get(ref)).data()!;

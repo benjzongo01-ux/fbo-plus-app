@@ -26,14 +26,18 @@ export const LIMITES: Record<string, Limite> = {
   definirPin: { max: 5, fenetreS: 600 },
   verifierPin: { max: 10, fenetreS: 600 },
   // Code de connexion par email (codeEmail.ts) : par appareil, puis pour un même appareil et une même
-  // adresse, puis par adresse tous appareils confondus (contre la recherche du code), puis au total
-  // pour les adresses sans compte (contre l'épuisement des emails du jour).
+  // adresse, puis par adresse tous appareils confondus (contre la recherche du code), puis au total du
+  // jour, adresses sans compte et avec compte à part. Un appareil déjà connecté à cette adresse n'est
+  // freiné par aucun de ces plafonds communs : il a les siens, donc personne ne peut lui couper ses codes.
+  // Brevo gratuit envoie 300 emails par jour : 150 + 100, le reste est gardé pour les appareils reconnus.
+  // À relever avec la formule Brevo quand le nombre d'utilisateurs grandit.
   demanderCodeEmailAppareil: { max: 15, fenetreS: 900 },
   demanderCodeEmailRenvoi: { max: 1, fenetreS: 60 },
   demanderCodeEmailCouple: { max: 3, fenetreS: 900 },
   demanderCodeEmailCoupleJour: { max: 10, fenetreS: 86400 },
   demanderCodeEmailAdresse: { max: 40, fenetreS: 86400 },
   demanderCodeEmailNouveaux: { max: 150, fenetreS: 86400 },
+  demanderCodeEmailConnus: { max: 100, fenetreS: 86400 },
   verifierCodeEmailAppareil: { max: 30, fenetreS: 900 },
   // Commandes du distributeur.
   creerCommande: { max: 10, fenetreS: 60 },
@@ -48,7 +52,9 @@ export const LIMITES: Record<string, Limite> = {
   // Boutique publique : un appareil ne peut pas inonder un distributeur de fausses commandes.
   commanderEnBoutique: { max: 5, fenetreS: 600 },
   // La session anonyme se renouvelle sans effort : on limite aussi par boutique et par numéro du client.
-  // (Pas par adresse IP : derrière les opérateurs mobiles, beaucoup de clients partagent la même.)
+  // Par adresse IP aussi, mais boutique par boutique et largement : derrière les opérateurs mobiles,
+  // beaucoup de clients partagent la même. Un seul appareil ne remplit donc pas la limite de la boutique.
+  commandesBoutiqueParAppareil: { max: 12, fenetreS: 3600 },
   commandesRecuesBoutique: { max: 30, fenetreS: 3600 },
   commandesBoutiqueParNumero: { max: 10, fenetreS: 3600 },
   // Administration : un centre d'appel enchaîne beaucoup d'actions, on reste large.

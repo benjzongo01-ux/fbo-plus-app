@@ -170,15 +170,31 @@ class DepotAuth {
 
     /** Envoie un code de connexion à 6 chiffres à cette adresse (pas de mot de passe). */
     suspend fun demanderCodeEmail(email: String) {
-        val r = functions.getHttpsCallable("demanderCodeEmail").call(mapOf("email" to email.trim())).await().getData() as Map<*, *>
+        val r = functions.getHttpsCallable("demanderCodeEmail").call(mapOf("email" to email.trim(), "appareil" to AppareilReconnu.secret(email))).await().getData() as Map<*, *>
         demandeCode = r["demande"] as String
     }
 
     /** Le bon code donne un jeton de connexion ; l'invitation est ensuite vérifiée par le serveur. */
     suspend fun verifierCodeEmail(email: String, code: String) {
         val data = functions.getHttpsCallable("verifierCodeEmail")
-            .call(mapOf("email" to email.trim(), "code" to code, "demande" to demandeCode)).await().getData() as Map<*, *>
+            .call(mapOf("email" to email.trim(), "code" to code, "demande" to demandeCode, "appareil" to AppareilReconnu.secret(email))).await().getData() as Map<*, *>
+        AppareilReconnu.garder(email, data["appareil"])
         auth.signInWithCustomToken(data["jeton"] as String).await()
+    }
+
+    /** Vrai si ce livreur a déjà un code PIN (demandé à chaque retrait), d'après le serveur. */
+    suspend fun aPin(): Boolean {
+        val r = functions.getHttpsCallable("initialiserProfil").call(mapOf("personnel" to true)).await().getData() as Map<*, *>
+        return r["aPin"] == true
+    }
+
+    /** Sans l'ancien code (création ou oubli), le serveur exige une connexion de moins de 5 minutes. */
+    suspend fun definirPin(pin: String, pinActuel: String?) {
+        val donnees = buildMap {
+            put("pin", pin)
+            pinActuel?.let { put("pinActuel", it) }
+        }
+        functions.getHttpsCallable("definirPin").call(donnees).await()
     }
 
     /**

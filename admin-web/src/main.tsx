@@ -21,7 +21,7 @@ import Produits from "./pages/Produits";
 import Stocks from "./pages/Stocks";
 import Utilisateurs from "./pages/Utilisateurs";
 import { EcranMaintenance, useMaintenance } from "./maintenance";
-import { FournisseurSession, useSession } from "./session";
+import { FournisseurSession, useDeconnexionInactivite, useSession } from "./session";
 import "./style.css";
 
 const ADMIN = ["admin", "super_admin"];
@@ -43,6 +43,7 @@ const PAGES = [
 
 function Application() {
   const { chargement, utilisateur } = useSession();
+  useDeconnexionInactivite();
   if (chargement) return <p className="discret centre">Chargement…</p>;
   if (!utilisateur) return <Connexion />;
 

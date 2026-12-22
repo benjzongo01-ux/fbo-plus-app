@@ -320,9 +320,9 @@ export const demanderRetrait = onAppel("demanderRetrait", OPTIONS_PIN, async (re
   const d = (req.data ?? {}) as Record<string, unknown>;
   const cle = cleIdempotence(d.cleIdempotence);
   const ref = db.doc(`retraits/${uid}_${cle}`);
-  // Le distributeur confirme chaque retrait avec son code PIN : un téléphone volé et déverrouillé
-  // ne suffit pas à vider le wallet.
-  if (req.auth?.token.role === "fbo" && !(await ref.get()).exists) {
+  // Distributeur ou livreur, chacun confirme son retrait avec son code PIN : un téléphone volé et
+  // déverrouillé ne suffit pas à vider le wallet.
+  if (!(await ref.get()).exists) {
     await exigerRetraitsOuverts(uid);
     await exigerPinValide(uid, d.pin);
   }

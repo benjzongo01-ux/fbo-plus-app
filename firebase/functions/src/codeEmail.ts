@@ -19,11 +19,18 @@ import { LIMITES, limiterDebit } from "./limites.js";
  * Les réponses sont les mêmes que l'adresse ait un compte ou non (sauf si le plafond du jour des
  * adresses sans compte est atteint : les comptes existants doivent pouvoir continuer à se connecter).
  *
+ * Appareil reconnu : après un code validé, l'appareil garde un secret lié à cette adresse (collection
+ * appareilsReconnus, empreinte seulement). Il ne connecte à rien ; il donne à cet appareil ses propres
+ * limites d'envoi, pour qu'un attaquant aux nombreuses adresses IP ne prive personne de ses codes.
+ *
  * Envoi : un document dans « mail », envoyé puis effacé par envoiEmail.ts (service Brevo).
  * Sur les émulateurs, le code s'affiche aussi dans le journal des fonctions.
  */
 const DUREE_MS = 10 * 60 * 1000;
 const ESSAIS_MAX = 5;
+const APPAREIL_MS = 180 * 24 * 3600 * 1000;
+const APPAREILS_MAX = 5;
+const APPAREIL = /^[0-9a-f]{64}$/;
 const DELAI_RENVOI_S = LIMITES.demanderCodeEmailRenvoi.fenetreS;
 const DEMANDE = /^[0-9a-f]{32}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -49,7 +56,35 @@ export function adresseAppareil(req: { headers: Record<string, unknown>; socket?
   return liste[liste.length - 1].trim() || req?.socket?.remoteAddress || "inconnue";
 }
 
-const cle = (prefixe: string, valeur: string) => `${prefixe}_${empreinte(valeur).slice(0, 32)}`;
+export const cle = (prefixe: string, valeur: string) => `${prefixe}_${empreinte(valeur).slice(0, 32)}`;
+
+/** Le secret d'appareil envoyé, s'il a bien été donné à cette adresse et n'a pas expiré ; sinon null. */
+async function appareilReconnu(data: unknown, email: string): Promise<string | null> {
+  const secret = String((data as { appareil?: unknown } | null)?.appareil ?? "");
+  if (!APPAREIL.test(secret)) return null;
+  const d = (await db.doc(`appareilsReconnus/${empreinte(secret)}`).get()).data();
+  return d && d.adresse === empreinte(email) && Date.now() < Number(d.expire) ? secret : null;
+}
+
+/** Reconnaît cet appareil pour cette adresse ; seuls les derniers appareils sont gardés. */
+async function reconnaitreAppareil(email: string): Promise<string> {
+  const appareils = db.collection("appareilsReconnus");
+  const adresse = empreinte(email);
+  const secret = randomBytes(32).toString("hex");
+  const anciens = (await appareils.where("adresse", "==", adresse).limit(50).get()).docs
+    .sort((a, b) => Number(b.data().expire) - Number(a.data().expire));
+  const lot = db.batch();
+  for (const d of anciens.slice(APPAREILS_MAX - 1)) lot.delete(d.ref);
+  lot.create(appareils.doc(empreinte(secret)), { adresse, expire: Date.now() + APPAREIL_MS });
+  await lot.commit();
+  return secret;
+}
+
+/** Compte supprimé : plus aucune trace de ses appareils. */
+export async function oublierAppareils(email: string) {
+  const docs = await db.collection("appareilsReconnus").where("adresse", "==", empreinte(email.toLowerCase())).limit(100).get();
+  await Promise.all(docs.docs.map((d) => d.ref.delete()));
+}
 
 function messageEmail(code: string) {
   return {
@@ -71,18 +106,22 @@ function messageEmail(code: string) {
 export const demanderCodeEmail = onCall(OPTIONS_APPEL, async (req) => {
   const email = lireEmail(req.data);
   const ip = adresseAppareil(req.rawRequest);
-  const couple = cle("emailip", `${email}|${ip}`);
+  const reconnu = await appareilReconnu(req.data, email);
+  const couple = reconnu ? cle("appareil", reconnu) : cle("emailip", `${email}|${ip}`);
   // D'abord ce qui ne freine que l'appelant ; l'adresse n'est comptée que si un code part vraiment.
-  await limiterDebit(cle("ip", ip), "demanderCodeEmailAppareil");
+  if (!reconnu) await limiterDebit(cle("ip", ip), "demanderCodeEmailAppareil");
   await limiterDebit(couple, "demanderCodeEmailRenvoi");
   await limiterDebit(couple, "demanderCodeEmailCouple");
   await limiterDebit(couple, "demanderCodeEmailCoupleJour");
-  await limiterDebit(cle("email", email), "demanderCodeEmailAdresse");
-  const connu = await getAuth().getUserByEmail(email).then(() => true, (e: { code?: string }) => {
-    if (e.code !== "auth/user-not-found") throw e;
-    return false;
-  });
-  if (!connu) await limiterDebit("codes_nouvelles_adresses", "demanderCodeEmailNouveaux");
+  if (!reconnu) {
+    await limiterDebit(cle("email", email), "demanderCodeEmailAdresse");
+    const connu = await getAuth().getUserByEmail(email).then(() => true, (e: { code?: string }) => {
+      if (e.code !== "auth/user-not-found") throw e;
+      return false;
+    });
+    if (connu) await limiterDebit("codes_adresses_connues", "demanderCodeEmailConnus");
+    else await limiterDebit("codes_nouvelles_adresses", "demanderCodeEmailNouveaux");
+  }
 
   const codes = db.collection("codesEmail");
   const adresse = empreinte(email);
@@ -110,7 +149,8 @@ export const verifierCodeEmail = onCall(OPTIONS_APPEL, async (req) => {
   if (code.length !== 6) throw new HttpsError("invalid-argument", "Le code a 6 chiffres.");
   const demande = String((req.data as { demande?: unknown }).demande ?? "");
   if (!DEMANDE.test(demande)) throw new HttpsError("invalid-argument", "Demandez un nouveau code.");
-  await limiterDebit(cle("ip", adresseAppareil(req.rawRequest)), "verifierCodeEmailAppareil");
+  const reconnu = await appareilReconnu(req.data, email);
+  await limiterDebit(reconnu ? cle("appareil", reconnu) : cle("ip", adresseAppareil(req.rawRequest)), "verifierCodeEmailAppareil");
 
   const ref = db.doc(`codesEmail/${empreinte(demande)}`);
   const resultat = await db.runTransaction(async (tx) => {
@@ -165,5 +205,5 @@ export const verifierCodeEmail = onCall(OPTIONS_APPEL, async (req) => {
     uid = (await auth.createUser({ email, emailVerified: true })).uid;
     await journaliser("compte_cree_par_code_email", uid, uid, {});
   }
-  return { jeton: await auth.createCustomToken(uid) };
+  return { jeton: await auth.createCustomToken(uid), appareil: reconnu ?? (await reconnaitreAppareil(email)) };
 });

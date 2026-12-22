@@ -208,6 +208,6 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
-        const val MESSAGE_PIN_BLOQUE = "Trop d'essais. Réessayez dans 15 minutes."
+        const val MESSAGE_PIN_BLOQUE = "Trop d'essais. Réessayez plus tard."
     }
 }

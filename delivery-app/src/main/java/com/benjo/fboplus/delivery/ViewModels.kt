@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-private fun messagePour(e: Exception): String = when {
+internal fun messagePour(e: Exception): String = when {
     e is FirebaseNetworkException -> "Connexion impossible. Réessayez."
     e is FirebaseAuthUserCollisionException -> "Cette adresse a déjà un mot de passe : connectez-vous, ou utilisez « Mot de passe oublié »."
     e is FirebaseAuthInvalidCredentialsException && e.errorCode == "ERROR_WEAK_PASSWORD" ->
@@ -54,6 +54,11 @@ class ConnexionViewModel : ViewModel() {
     private val _info = MutableStateFlow<String?>(null)
     val info: StateFlow<String?> = _info
 
+    /** Juste après la connexion, un livreur sans code PIN le crée : il en a besoin pour retirer son argent. */
+    private val _pinACreer = MutableStateFlow(false)
+    val pinACreer: StateFlow<Boolean> = _pinACreer
+    fun pinCree() { _pinACreer.value = false }
+
     val googleConfigure get() = depot.googleConfigure
     val googleDeTest get() = depot.googleDeTest
 
@@ -78,6 +83,7 @@ class ConnexionViewModel : ViewModel() {
     private suspend fun terminer() {
         val refus = depot.verifierLivreur()
         if (refus == null) {
+            _pinACreer.value = !depot.aPin()
             _etat.value = EtatConnexion.Connecte
         } else {
             _erreur.value = refus
@@ -118,6 +124,7 @@ class ConnexionViewModel : ViewModel() {
 
     fun deconnecter() {
         depot.deconnecter()
+        _pinACreer.value = false
         _etat.value = EtatConnexion.Saisie
     }
 }

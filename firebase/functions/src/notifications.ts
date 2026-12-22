@@ -21,7 +21,7 @@ const MESSAGES_FBO: Record<string, string> = {
 async function envoyerPush(userId: string, titre: string, corps: string, commandeId: string) {
   if (process.env.FUNCTIONS_EMULATOR === "true") return;
 
-  const tokens = await db.collection("fcmTokens").where("userId", "==", userId).get();
+  const tokens = await db.collection("fcmTokens").where("userId", "==", userId).limit(500).get();
   if (tokens.empty) return;
 
   const envoi = await getMessaging().sendEachForMulticast({

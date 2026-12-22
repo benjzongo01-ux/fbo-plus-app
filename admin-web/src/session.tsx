@@ -62,4 +62,40 @@ export function FournisseurSession({ children }: { children: ReactNode }) {
   return <Contexte.Provider value={session}>{children}</Contexte.Provider>;
 }
 
+/** Poste laissé ouvert : l'administration se déconnecte seule après une heure sans activité. */
+const INACTIVITE_MS = 60 * 60 * 1000;
+const CLE_ACTIVITE = "derniere-activite";
+
+export function useDeconnexionInactivite() {
+  const { chargement, utilisateur } = useContext(Contexte);
+  const connecte = !!utilisateur;
+  useEffect(() => {
+    if (chargement) return;
+    if (!connecte) {
+      localStorage.removeItem(CLE_ACTIVITE);
+      return;
+    }
+    // Partagé entre les onglets : travailler dans l'un garde les autres ouverts.
+    const verifier = () => {
+      const derniere = Number(localStorage.getItem(CLE_ACTIVITE) ?? Date.now());
+      if (Date.now() - derniere > INACTIVITE_MS) signOut(auth).catch(() => undefined);
+    };
+    let ecrit = 0;
+    const activite = () => {
+      if (Date.now() - ecrit < 15_000) return;
+      verifier();
+      ecrit = Date.now();
+      localStorage.setItem(CLE_ACTIVITE, String(ecrit));
+    };
+    activite();
+    const evenements = ["pointerdown", "keydown", "wheel"] as const;
+    evenements.forEach((e) => window.addEventListener(e, activite, { passive: true }));
+    const minuterie = window.setInterval(verifier, 60_000);
+    return () => {
+      evenements.forEach((e) => window.removeEventListener(e, activite));
+      window.clearInterval(minuterie);
+    };
+  }, [chargement, connecte]);
+}
+
 export const useSession = () => useContext(Contexte);

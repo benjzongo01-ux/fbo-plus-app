@@ -185,6 +185,18 @@ Mode maintenance (`parametres/maintenance`, réglé par `definirMaintenance`) :
 - **Android** : sauvegarde Google coupée pour FBO+, écrans PIN, wallet et identité protégés des captures (versions publiées), copie hors ligne effacée au démarrage qui suit une déconnexion.
 - **Limites acceptées** : pas de PIN pour le retrait d'un livreur (nouveau numéro signalé à l'administration) ; un attaquant avec beaucoup d'adresses IP peut encore saturer les codes d'une adresse email (Google reste possible).
 
+## Troisième contrôle de sécurité : livreurs, connexion, applications (2026-12-22, à la demande de l'utilisateur)
+
+- **PIN des livreurs** : obligatoire à chaque retrait, comme les distributeurs. FBO+ Delivery le fait créer juste après la connexion ; Wallet > Retirer permet de le changer ou de le remplacer s'il est oublié (24 h sans retrait).
+- **Code PIN** : codes trop faciles refusés (0000, 1234…). Blocage de 15 minutes, puis 1 heure, puis 24 heures ; le titulaire est prévenu.
+- **Codes email** : un téléphone déjà connecté à une adresse garde un secret (`appareilsReconnus`) et a ses propres limites : un attaquant aux nombreuses adresses IP ne peut plus le priver de ses codes. Au plus 150 codes par jour pour les nouvelles adresses et 100 pour les comptes connus depuis un appareil inconnu (Brevo gratuit : 300 par jour) : **à relever dans `limites.ts` quand la formule Brevo change**. Un appareil inconnu peut encore être bloqué pendant une telle attaque : Google reste disponible.
+- **Espèces des livreurs** : plus de nouvelle mission au-delà de 200 000 FCFA gardés, réglable par pays dans Admin > Paramètres (`plafondEspeces`).
+- **Admin > Paramètres** : enregistrer les tarifs n'efface plus les autres réglages du pays (commission de la plateforme, coefficient appris).
+- **Boutique** : 12 commandes par heure au plus depuis une même adresse IP, par boutique.
+- **Règles** : jetons de notification réservés aux vrais comptes ; fichiers fermés tout de suite à un membre du personnel qui change de pays. Quiz fermés aux visiteurs.
+- **Admin** : déconnexion après une heure sans activité. **Android** : aucune donnée copiée lors du transfert vers un autre téléphone.
+- Tests : `firebase/tests/securite.test.ts` et `regles.test.ts` (chaque attaque passait avant sa correction).
+
 ## Deuxième contrôle de sécurité, côté argent (2026-12-22, à la demande de l'utilisateur)
 
 - **Monnaie** : commandes, dépôts et retraits refusés dans un pays sans devise réglée (`exigerDevise`, aujourd'hui la Guinée), même avec un entrepôt. Ses prix sont à régler avant de l'ouvrir.

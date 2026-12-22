@@ -407,7 +407,7 @@ fun FBONavigation() {
                 )
             }
             composable("wallet") {
-                WalletScreen(onRetour = { navController.popBackStack() }, demanderPin = true)
+                WalletScreen(onRetour = { navController.popBackStack() })
             }
             composable("formations") {
                 val profil by profilViewModel.profil.collectAsState()

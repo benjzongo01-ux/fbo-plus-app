@@ -376,6 +376,18 @@ describe("notifications et journal", () => {
     await assertFails(setDoc(doc(db("fbo2", "fbo"), "fcmTokens/t2"), { userId: "fbo1" }));
     await assertFails(getDoc(doc(db("fbo1", "fbo"), "fcmTokens/t1")));
     await assertFails(deleteDoc(doc(db("fbo2", "fbo"), "fcmTokens/t1")));
+    // Un visiteur sans compte ne remplit pas la base, et un jeton ne contient que son propriétaire.
+    await assertFails(setDoc(doc(env.authenticatedContext("visiteur").firestore(), "fcmTokens/t3"), { userId: "visiteur" }));
+    await assertFails(setDoc(doc(db("fbo1", "fbo"), "fcmTokens/t4"), { userId: "fbo1", plus: "x".repeat(5000) }));
+  });
+
+  it("un membre du personnel déplacé ne lit plus les fichiers de son ancien pays", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "users/abf"), { role: "admin", statut: "actif", pays: CI });
+      await uploadBytes(ref(ctx.storage(), "recus/Burkina Faso/l1/a.png"), image, meta);
+    });
+    await assertFails(getBytes(ref(stockage("abf", "admin"), "recus/Burkina Faso/l1/a.png")));
+    await assertSucceeds(getBytes(ref(stockage("a", "admin"), "recus/Burkina Faso/l1/a.png")));
   });
 
   it("le journal est lisible par les admins et n'est jamais modifiable", async () => {

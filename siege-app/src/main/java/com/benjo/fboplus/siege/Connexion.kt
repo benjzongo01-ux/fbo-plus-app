@@ -80,7 +80,7 @@ class ConnexionViewModel : ViewModel() {
 
     fun demanderCode(email: String) = executer {
         val adresse = email.trim().lowercase()
-        val r = fonctions.getHttpsCallable("demanderCodeEmail").call(mapOf("email" to adresse)).await().getData() as Map<*, *>
+        val r = fonctions.getHttpsCallable("demanderCodeEmail").call(mapOf("email" to adresse, "appareil" to AppareilReconnu.secret(adresse))).await().getData() as Map<*, *>
         demandeCode = r["demande"] as String
         _emailCode.value = adresse
         _numeroEnvoi.value++
@@ -89,7 +89,8 @@ class ConnexionViewModel : ViewModel() {
     fun verifierCode(code: String) {
         val adresse = _emailCode.value ?: return
         executer {
-            val r = fonctions.getHttpsCallable("verifierCodeEmail").call(mapOf("email" to adresse, "code" to code, "demande" to demandeCode)).await().getData() as Map<*, *>
+            val r = fonctions.getHttpsCallable("verifierCodeEmail").call(mapOf("email" to adresse, "code" to code, "demande" to demandeCode, "appareil" to AppareilReconnu.secret(adresse))).await().getData() as Map<*, *>
+            AppareilReconnu.garder(adresse, r["appareil"])
             auth.signInWithCustomToken(r["jeton"] as String).await()
             _emailCode.value = null
             terminer()

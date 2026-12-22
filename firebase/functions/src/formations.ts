@@ -1,6 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
-import { db, exigerConnexion, journaliser, OPTIONS_APPEL } from "./commun.js";
+import { exigerRole } from "./commandes.js";
+import { db, journaliser, OPTIONS_APPEL, ROLES } from "./commun.js";
 import { onAppel } from "./limites.js";
 
 /**
@@ -10,7 +11,7 @@ import { onAppel } from "./limites.js";
 export const SEUIL_CERTIFICAT = 0.8;
 
 export const soumettreQuiz = onAppel("soumettreQuiz", OPTIONS_APPEL, async (req) => {
-  const uid = exigerConnexion(req);
+  const uid = exigerRole(req, [...ROLES]);
   const d = (req.data ?? {}) as { formationId?: unknown; reponses?: unknown };
   const formationId = typeof d.formationId === "string" ? d.formationId : "";
   const [formation, correction] = await Promise.all([

@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
 private fun Application() {
     val connexion: ConnexionViewModel = viewModel()
     val etat by connexion.etat.collectAsState()
+    val pinACreer by connexion.pinACreer.collectAsState()
 
     if (etat == EtatConnexion.Connecte) {
         // Recréé à chaque connexion : les missions suivent toujours le compte courant.
@@ -56,8 +57,12 @@ private fun Application() {
                 SuiviPositionService.arreter(contexte)
                 connexion.deconnecter()
             }
-            // Pas de missions tant que l'identité n'est pas vérifiée par l'administration.
-            AvecIdentiteVerifiee(onDeconnexion = deconnexion) { Accueil(onDeconnexion = deconnexion) }
+            if (pinACreer) {
+                CreationPinEcran(onFait = connexion::pinCree, onDeconnexion = deconnexion)
+            } else {
+                // Pas de missions tant que l'identité n'est pas vérifiée par l'administration.
+                AvecIdentiteVerifiee(onDeconnexion = deconnexion) { Accueil(onDeconnexion = deconnexion) }
+            }
         }
     } else {
         ConnexionEcran(connexion)
@@ -70,6 +75,7 @@ private fun Accueil(onDeconnexion: () -> Unit) {
     val missions: MissionsViewModel = viewModel(key = FirebaseAuth.getInstance().currentUser?.uid)
     var onglet by remember { mutableStateOf(Onglet.MISSIONS) }
     var ouverte by remember { mutableStateOf<String?>(null) }
+    var pinOuvert by remember { mutableStateOf(false) }
 
     val demandeNotifications = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -114,8 +120,9 @@ private fun Accueil(onDeconnexion: () -> Unit) {
                 Onglet.MISSIONS -> MissionsEcran(missions, onOuvrir = { ouverte = it }, onDeconnexion)
                 Onglet.HISTORIQUE -> HistoriqueEcran(missions)
                 Onglet.REVENUS -> RevenusEcran(missions)
-                Onglet.WALLET -> WalletScreen()
+                Onglet.WALLET -> WalletScreen(onPin = { pinOuvert = true })
             }
         }
     }
+    if (pinOuvert) FeuillePin(onFermer = { pinOuvert = false })
 }

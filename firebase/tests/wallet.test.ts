@@ -99,15 +99,16 @@ describe("wallet : retraits", () => {
 
   it("un retrait refusé rend le montant ; pas de retrait au-delà du solde ni sous le minimum", async () => {
     const u = await compte("livreur");
+    await u.appeler("definirPin", { pin: "4827" });
     await deposer(u, 10000);
     const admin = await compte("admin");
-    const { id } = await u.appeler("demanderRetrait", { cleIdempotence: cle(), montant: 10000, operateur: "Moov Money", numero: "60123456" });
+    const { id } = await u.appeler("demanderRetrait", { cleIdempotence: cle(), montant: 10000, operateur: "Moov Money", numero: "60123456", pin: "4827" });
     expect(await codeErreur(admin.appeler("deciderRetrait", { id, decision: "refuser" }))).toBe("functions/invalid-argument");
     await admin.appeler("deciderRetrait", { id, decision: "refuser", motif: "Numéro au nom d'un tiers" });
     expect(await wallet(u.uid)).toMatchObject({ solde: 10000, bloque: 0 });
     expect((await adminDb().doc(`retraits/${id}`).get()).data()).toMatchObject({ statut: "refuse", motif: "Numéro au nom d'un tiers" });
 
-    const base = { operateur: "Orange Money", numero: "70123456" };
+    const base = { operateur: "Orange Money", numero: "70123456", pin: "4827" };
     expect(await codeErreur(u.appeler("demanderRetrait", { ...base, cleIdempotence: cle(), montant: 15000 }))).toBe("functions/failed-precondition");
     expect(await codeErreur(u.appeler("demanderRetrait", { ...base, cleIdempotence: cle(), montant: 1000 }))).toBe("functions/invalid-argument");
   });

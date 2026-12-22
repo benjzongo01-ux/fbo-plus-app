@@ -1,5 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
+import { adresseAppareil, cle } from "./codeEmail.js";
 import { db, journaliser, OPTIONS_APPEL } from "./commun.js";
 import { limiterDebit, onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
@@ -53,6 +54,7 @@ export const commanderEnBoutique = onAppel("commanderEnBoutique", OPTIONS_APPEL,
   const total = lignes.reduce((s, l) => s + l.prixUnitaire * l.quantite, 0);
 
   // Une nouvelle session anonyme repart à zéro : ces limites-là ne dépendent pas de la session.
+  await limiterDebit(cle("boutiqueip", `${fboId}|${adresseAppareil(req.rawRequest)}`), "commandesBoutiqueParAppareil");
   await limiterDebit(`boutique_${fboId}`, "commandesRecuesBoutique");
   // Les 8 derniers chiffres : espaces, « + » et indicatif ne donnent pas un nouveau compteur.
   await limiterDebit(`tel_${chiffres.slice(-8)}`, "commandesBoutiqueParNumero");

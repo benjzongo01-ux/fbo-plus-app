@@ -65,12 +65,13 @@ class AuthRepository(
 
     /** Envoie un code de connexion à 6 chiffres à cette adresse (pas de mot de passe). */
     suspend fun demanderCodeEmail(email: String) {
-        demandeCode = appeler("demanderCodeEmail", mapOf("email" to email.trim()))["demande"] as String
+        demandeCode = appeler("demanderCodeEmail", mapOf("email" to email.trim(), "appareil" to AppareilReconnu.secret(email)))["demande"] as String
     }
 
     /** Le bon code donne un jeton : le compte est créé au besoin, l'adresse est prouvée. */
     suspend fun verifierCodeEmail(email: String, code: String) {
-        val data = appeler("verifierCodeEmail", mapOf("email" to email.trim(), "code" to code, "demande" to demandeCode))
+        val data = appeler("verifierCodeEmail", mapOf("email" to email.trim(), "code" to code, "demande" to demandeCode, "appareil" to AppareilReconnu.secret(email)))
+        AppareilReconnu.garder(email, data["appareil"])
         auth.signInWithCustomToken(data["jeton"] as String).await()
     }
 

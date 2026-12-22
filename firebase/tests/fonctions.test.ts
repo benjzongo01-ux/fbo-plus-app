@@ -287,8 +287,8 @@ describe("PIN", () => {
     const u = await compte("fbo");
     await u.appeler("definirPin", { pin: "4827" });
 
-    expect(await definirPinSessionAncienne(u.uid, { pin: "1234" })).toBe("FAILED_PRECONDITION");
-    expect(await definirPinSessionAncienne(u.uid, { pin: "1234", pinActuel: "0000" })).toBe(
+    expect(await definirPinSessionAncienne(u.uid, { pin: "7391" })).toBe("FAILED_PRECONDITION");
+    expect(await definirPinSessionAncienne(u.uid, { pin: "7391", pinActuel: "0000" })).toBe(
       "PERMISSION_DENIED",
     );
     expect((await u.appeler("verifierPin", { pin: "4827" })).valide).toBe(true);
@@ -298,8 +298,8 @@ describe("PIN", () => {
     const u = await compte("fbo");
     await u.appeler("definirPin", { pin: "4827" });
 
-    expect(await definirPinSessionAncienne(u.uid, { pin: "1234", pinActuel: "4827" })).toBeUndefined();
-    expect((await u.appeler("verifierPin", { pin: "1234" })).valide).toBe(true);
+    expect(await definirPinSessionAncienne(u.uid, { pin: "7391", pinActuel: "4827" })).toBeUndefined();
+    expect((await u.appeler("verifierPin", { pin: "7391" })).valide).toBe(true);
   });
 });
 
