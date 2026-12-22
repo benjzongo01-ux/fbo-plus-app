@@ -28,6 +28,7 @@ fun PinEntryScreen(
     onSuccess: () -> Unit,
     onOublie: () -> Unit
 ) {
+    EcranProtege()
     val uiState by authViewModel.uiState.collectAsState()
     var currentInput by remember { mutableStateOf("") }
     var numeroErreur by remember { mutableIntStateOf(0) }

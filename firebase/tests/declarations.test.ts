@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminDb, cle, codeErreur, compte, fermerApplis, preparerAdmin } from "./outils.js";
+import { adminDb, cle, codeErreur, compte, fermerApplis, preparerAdmin, photo } from "./outils.js";
 
 /*
  * Paiements sur les numéros de dépôt de FBO+, déclarés puis vérifiés par l'administration.
@@ -43,8 +43,8 @@ async function enLivraison() {
   return { u, operateur, livreur, admin, id };
 }
 
-const terminer = (livreur: Awaited<ReturnType<typeof compte>>, id: string, montant: number) =>
-  livreur.appeler("terminerLivraison", { id, montantEncaisse: montant, preuvePhoto: `deliveries/${id}/${livreur.uid}/photo.jpg` });
+const terminer = async (livreur: Awaited<ReturnType<typeof compte>>, id: string, montant: number) =>
+  livreur.appeler("terminerLivraison", { id, montantEncaisse: montant, preuvePhoto: await photo(`deliveries/${id}/${livreur.uid}/photo.jpg`) });
 
 describe("recharge du wallet par un numéro de dépôt", () => {
   it("créditée seulement quand l'administration du pays confirme ; une référence ne sert qu'une fois", async () => {
@@ -119,6 +119,42 @@ describe("paiement d'une commande à la livraison", () => {
     expect((await wallet(u.uid)).solde ?? 0).toBe(0);
     await operateur.appeler("confirmerRemiseEspeces", { id });
     expect((await wallet(u.uid)).solde).toBe(21120);
+  });
+
+  it("déclaré par le distributeur : le livreur n'est jamais tenu de payer à sa place", async () => {
+    const { u, operateur, livreur, admin, id } = await enLivraison();
+    const { id: declaration } = await u.appeler("declarerPaiement", { type: "commande", id, operateur: "Wave", reference: ref() });
+    // Remettre la marchandise sans argent : refusé tant que l'administration n'a pas confirmé.
+    expect(await codeErreur(terminer(livreur, id, 0))).toBe("functions/failed-precondition");
+    // Encaisser en espèces reste possible ; le paiement déclaré ne peut plus être confirmé en plus.
+    await terminer(livreur, id, 45500);
+    expect(await livraison(id)).toMatchObject({ encaissement: "especes", montantEncaisse: 45500, especesRemises: false });
+    expect(await codeErreur(admin.appeler("deciderDeclaration", { id: declaration, accepter: true }))).toBe("functions/failed-precondition");
+    await admin.appeler("deciderDeclaration", { id: declaration, accepter: false, motif: "Introuvable" });
+    await operateur.appeler("confirmerRemiseEspeces", { id });
+    expect((await wallet(u.uid)).solde).toBe(21120);
+  });
+
+  it("déclaré par le distributeur puis confirmé : le livreur remet la commande sans encaisser", async () => {
+    const { u, livreur, admin, id } = await enLivraison();
+    const { id: declaration } = await u.appeler("declarerPaiement", { type: "commande", id, operateur: "Wave", reference: ref() });
+    await admin.appeler("deciderDeclaration", { id: declaration, accepter: true });
+    await terminer(livreur, id, 0);
+    expect(await livraison(id)).toMatchObject({ encaissement: "mobile_money", montantEncaisse: 0 });
+    expect((await wallet(u.uid)).solde).toBe(21120);
+  });
+
+  it("photo de remise ou capture jamais envoyée : refusée", async () => {
+    const { livreur, id } = await enLivraison();
+    const fin = (preuvePhoto: string) => codeErreur(livreur.appeler("terminerLivraison", { id, montantEncaisse: 45500, preuvePhoto }));
+    expect(await fin(`deliveries/${id}/${livreur.uid}/inexistante.jpg`)).toBe("functions/failed-precondition");
+    expect(await fin(await photo(`deliveries/${id}/${livreur.uid}/page.html`, "text/html"))).toBe("functions/failed-precondition");
+    expect(await codeErreur(livreur.appeler("declarerPaiement", {
+      type: "commande", id, operateur: "Wave", reference: ref(), capture: `declarations/${livreur.uid}/absente.jpg`,
+    }))).toBe("functions/failed-precondition");
+    const capture = await photo(`declarations/${livreur.uid}/recu.jpg`);
+    await livreur.appeler("declarerPaiement", { type: "commande", id, operateur: "Wave", reference: ref(), capture });
+    expect((await adminDb().doc(`capturesDeclarees/${livreur.uid}_recu.jpg`).get()).data()).toMatchObject({ pays: SN });
   });
 
   it("après une déclaration, le total de la commande ne peut plus monter", async () => {

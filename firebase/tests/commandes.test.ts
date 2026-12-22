@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getAuth } from "firebase-admin/auth";
 import { getStorage } from "firebase-admin/storage";
-import { adminDb, cle, codeErreur, compte, fermerApplis, preparerAdmin } from "./outils.js";
+import { adminDb, cle, codeErreur, compte, fermerApplis, preparerAdmin, photo } from "./outils.js";
 
 let produit: string;
 let produit2: string;
@@ -296,7 +296,7 @@ describe("cycle complet jusqu'à la livraison", () => {
     await livreur.appeler("terminerLivraison", {
       id,
       montantEncaisse: 44000,
-      preuvePhoto: `${dossier}/photo.jpg`,
+      preuvePhoto: await photo(`${dossier}/photo.jpg`),
       signature: `${dossier}/signature.png`,
     });
 
@@ -318,7 +318,7 @@ describe("cycle complet jusqu'à la livraison", () => {
     await livreur.appeler("demarrerLivraison", { id });
 
     const dossier = `deliveries/${id}/${livreur.uid}`;
-    const preuves = { preuvePhoto: `${dossier}/p.jpg`, signature: `${dossier}/s.png` };
+    const preuves = { preuvePhoto: await photo(`${dossier}/p.jpg`), signature: `${dossier}/s.png` };
     expect(
       await codeErreur(livreur.appeler("terminerLivraison", { id, montantEncaisse: 1, ...preuves })),
     ).toBe("functions/invalid-argument");
@@ -809,6 +809,9 @@ describe("vérification d'identité des livreurs", () => {
       numeroPiece: "B1234567", adresse: "Secteur 15, Ouagadougou", contactNom: "Mariam", contactTelephone: "+22670111111",
       pieceRecto: `kyc/${nouveau.uid}/recto.jpg`, pieceVerso: `kyc/${nouveau.uid}/verso.jpg`, selfie: `kyc/${nouveau.uid}/visage.jpg`,
     };
+    // Photos annoncées mais jamais envoyées : refusées.
+    expect(await codeErreur(nouveau.appeler("soumettreKyc", dossier))).toBe("functions/failed-precondition");
+    for (const p of [dossier.pieceRecto, dossier.pieceVerso, dossier.selfie]) await photo(p);
     expect(await codeErreur(nouveau.appeler("soumettreKyc", { ...dossier, selfie: "kyc/autre/visage.jpg" }))).toBe("functions/invalid-argument");
     await nouveau.appeler("soumettreKyc", dossier);
     expect((await adminDb().doc(`users/${nouveau.uid}`).get()).data()?.kyc.statut).toBe("en_attente");
@@ -1163,6 +1166,42 @@ describe("notifications", () => {
     const pourLivreur = await attendreNotification(livreur.uid, id, 1);
     expect(pourLivreur[0]).toMatchObject({ titre: "Nouvelle mission", lu: false });
     expect(pourLivreur[0].corps).toContain("Secteur 15");
+  });
+});
+
+describe("droits retirés tout de suite", () => {
+  it("un compte suspendu, rétrogradé ou déplacé ne peut plus agir avec son ancien jeton", async () => {
+    const sa = await compte("super_admin");
+    const u = await compte("fbo");
+    const admin = await compte("admin");
+    const { id } = await u.appeler("declarerPaiement", {
+      type: "recharge", montant: 900000, operateur: "Orange Money", reference: `R${cle().slice(0, 12)}`, cleIdempotence: cle(),
+    });
+    await sa.appeler("definirStatut", { uid: admin.uid, statut: "suspendu" });
+    expect(await codeErreur(admin.appeler("deciderDeclaration", { id, accepter: true }))).toBe("functions/permission-denied");
+    expect(await codeErreur(admin.appeler("initialiserProfil"))).toBe("functions/failed-precondition");
+    const retrograde = await compte("admin");
+    await sa.appeler("definirRole", { uid: retrograde.uid, role: "fbo" });
+    expect(await codeErreur(retrograde.appeler("deciderDeclaration", { id, accepter: true }))).toBe("functions/permission-denied");
+    const deplace = await compte("admin");
+    await sa.appeler("definirPays", { uid: deplace.uid, pays: "Sénégal" });
+    expect(await codeErreur(deplace.appeler("deciderDeclaration", { id, accepter: true }))).toBe("functions/permission-denied");
+    expect((await adminDb().doc(`wallets/${u.uid}`).get()).data()?.solde ?? 0).toBe(0);
+  });
+});
+
+describe("boutique : limite par numéro", () => {
+  it("espaces, « + » et indicatif comptent pour le même numéro", async () => {
+    const f = await compte("fbo");
+    await adminDb().doc(`boutiques/${f.uid}`).set({ nom: "B" });
+    const p = cle();
+    await adminDb().doc(`products/${p}`).set({ nom: "Aloe", reference: "1", prix: 1000, actif: true });
+    const fin = String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
+    for (const t of [fin, `${fin.slice(0, 2)} ${fin.slice(2)}`, `+226${fin}`]) {
+      const client = await compte();
+      await client.appeler("commanderEnBoutique", { boutiqueId: f.uid, clientNom: "X", clientTelephone: t, quartier: "Q", lignes: [{ produitId: p, quantite: 1 }] });
+    }
+    expect((await adminDb().doc(`limitesDebit/tel_${fin}`).get()).data()?.commandesBoutiqueParNumero.nombre).toBe(3);
   });
 });
 

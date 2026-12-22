@@ -75,6 +75,7 @@ private fun Attente(onDeconnexion: () -> Unit) {
 
 @Composable
 private fun DossierIdentite(motifRefus: String, onDeconnexion: () -> Unit) {
+    EcranProtege()
     val context = LocalContext.current
     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
     val photos = remember { mutableStateMapOf<String, Uri>() }

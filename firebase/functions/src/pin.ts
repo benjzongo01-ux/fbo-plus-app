@@ -4,6 +4,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { defineSecret } from "firebase-functions/params";
 import { HttpsError } from "firebase-functions/v2/https";
 import { onAppel } from "./limites.js";
+import { notifier } from "./notifications.js";
 import { db, exigerConnexion, journaliser, OPTIONS_APPEL } from "./commun.js";
 
 const PIN_PEPPER = defineSecret("PIN_PEPPER");
@@ -12,6 +13,8 @@ export const OPTIONS_PIN = { ...OPTIONS_APPEL, secrets: [PIN_PEPPER] };
 const ESSAIS_MAX = 5;
 const BLOCAGE_MS = 15 * 60 * 1000;
 const FRAICHEUR_OTP_S = 5 * 60;
+/** PIN remplacé sans l'ancien : le vrai propriétaire a ce délai pour réagir avant tout retrait. */
+const ATTENTE_RETRAIT_MS = 24 * 3600 * 1000;
 
 const deriver = promisify(scrypt) as (
   mot: string,
@@ -83,31 +86,61 @@ export async function exigerPinValide(uid: string, valeur: unknown) {
   }
 }
 
-/** Créer ou remplacer le PIN exige un code SMS de moins de 5 minutes, ou le PIN actuel. */
+/** Refuse un retrait pendant les 24 heures qui suivent un PIN remplacé sans l'ancien. */
+export async function exigerRetraitsOuverts(uid: string) {
+  const jusqua = (await db.doc(`userSecrets/${uid}`).get()).data()?.retraitsBloquesJusqua as Timestamp | undefined;
+  if (jusqua && jusqua.toMillis() > Date.now()) {
+    const heures = Math.ceil((jusqua.toMillis() - Date.now()) / 3_600_000);
+    throw new HttpsError(
+      "failed-precondition",
+      `Votre code PIN a été remplacé sans l'ancien : par sécurité, les retraits rouvrent dans ${heures} h.`,
+    );
+  }
+}
+
+/**
+ * Créer le PIN exige une connexion de moins de 5 minutes. Le remplacer exige le PIN actuel ; à défaut
+ * (PIN oublié), une connexion récente suffit, mais les retraits sont alors bloqués 24 heures.
+ */
 export const definirPin = onAppel("definirPin", OPTIONS_PIN, async (req) => {
   const uid = exigerConnexion(req);
   const { pin: valeur, pinActuel } = (req.data ?? {}) as { pin?: unknown; pinActuel?: unknown };
   const pin = lirePin(valeur);
 
+  const ref = db.doc(`userSecrets/${uid}`);
+  const avant = (await ref.get()).data();
   const authTime = Number(req.auth?.token.auth_time ?? 0);
-  if (Date.now() / 1000 - authTime > FRAICHEUR_OTP_S) {
-    if (pinActuel === undefined) {
-      throw new HttpsError("failed-precondition", "Vérification SMS récente requise.");
-    }
+  const prouve = !!avant && pinActuel !== undefined;
+  if (prouve) {
     if (!(await controlerPin(uid, lirePin(pinActuel))).valide) {
       throw new HttpsError("permission-denied", "PIN actuel incorrect.");
     }
+  } else if (Date.now() / 1000 - authTime > FRAICHEUR_OTP_S) {
+    throw new HttpsError("failed-precondition", "Reconnectez-vous, puis choisissez votre code PIN.");
   }
+  const oublie = !!avant && !prouve;
+  // Un blocage en cours reste : changer encore le PIN ne le lève pas.
+  const blocage = oublie ? Timestamp.fromMillis(Date.now() + ATTENTE_RETRAIT_MS) : (avant?.retraitsBloquesJusqua ?? null);
 
   const sel = randomBytes(16);
   const hash = await empreinte(pin, sel);
-  await db.doc(`userSecrets/${uid}`).set({
+  await ref.set({
     hash: hash.toString("base64"),
     sel: sel.toString("base64"),
     echecs: 0,
     bloqueJusqua: null,
+    retraitsBloquesJusqua: blocage,
   });
-  await journaliser("pin_defini", uid, uid);
+  await journaliser(oublie ? "pin_remplace_sans_ancien" : "pin_defini", uid, uid);
+  if (oublie) {
+    await notifier(
+      uid,
+      "Code PIN remplacé",
+      "Votre code PIN vient d'être remplacé sans l'ancien. Les retraits sont bloqués 24 heures. Si ce n'est pas vous, contactez tout de suite FBO+.",
+      "",
+      `pin_${uid}_${Date.now()}`,
+    ).catch(() => {});
+  }
 
   return { ok: true };
 });

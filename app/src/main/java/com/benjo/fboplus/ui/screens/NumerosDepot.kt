@@ -1,5 +1,7 @@
 package com.benjo.fboplus.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -111,14 +113,25 @@ fun ChoixCapture(choisie: Uri?, onChoix: (Uri?) -> Unit) {
     }
 }
 
+/** Toujours en JPEG : le serveur refuse les formats inhabituels. Grande taille, la référence reste lisible. */
+private fun captureEnJpeg(contexte: android.content.Context, uri: Uri): ByteArray {
+    val bornes = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    contexte.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bornes) }
+    var echelle = 1
+    while (maxOf(bornes.outWidth, bornes.outHeight) / echelle > 3000) echelle *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = echelle }
+    val image = contexte.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: error("Capture illisible")
+    return java.io.ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+}
+
 /** Envoie la capture dans le dossier de l'utilisateur et rend son chemin (lu par l'administration). */
 suspend fun envoyerCapture(contexte: android.content.Context, uri: Uri): String {
     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: error("Session expirée")
-    val octets = contexte.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Capture illisible")
-    require(octets.size < 5 * 1024 * 1024) { "Capture trop lourde (5 Mo au plus)." }
+    val octets = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { captureEnJpeg(contexte, uri) }
     val chemin = "declarations/$uid/capture-${System.currentTimeMillis()}.jpg"
     FirebaseStorage.getInstance().reference.child(chemin)
-        .putBytes(octets, StorageMetadata.Builder().setContentType(contexte.contentResolver.getType(uri) ?: "image/jpeg").build())
+        .putBytes(octets, StorageMetadata.Builder().setContentType("image/jpeg").build())
         .await()
     return chemin
 }

@@ -36,5 +36,6 @@ class SiegeApplication : Application() {
         } else {
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(fournisseurAppCheck())
         }
+        CacheLocal.effacerSiDemande(this)
     }
 }

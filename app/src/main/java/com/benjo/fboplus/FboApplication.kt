@@ -1,6 +1,7 @@
 package com.benjo.fboplus
 
 import android.app.Application
+import com.benjo.fboplus.data.CacheLocal
 import com.benjo.fboplus.data.Synchronisation
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -27,6 +28,7 @@ class FboApplication : Application() {
         } else {
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(fournisseurAppCheck())
         }
+        CacheLocal.effacerSiDemande(this)
         Synchronisation.demarrer(this)
     }
 
@@ -39,6 +41,7 @@ class FboApplication : Application() {
                 // Clé factice : le SDK refuse les appels aux Functions sans ce format, même vers l'émulateur.
                 .setApiKey("AIza" + "0".repeat(35))
                 .setGcmSenderId("1")
+                .setStorageBucket("demo-fbo-plus.appspot.com")
                 .build()
         )
         FirebaseAuth.getInstance().useEmulator(HOTE_EMULATEUR, 9099)

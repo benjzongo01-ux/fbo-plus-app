@@ -4,7 +4,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { db, journaliser, OPTIONS_APPEL } from "./commun.js";
-import { limiterDebit } from "./limites.js";
+import { LIMITES, limiterDebit } from "./limites.js";
 
 /**
  * Connexion par code reçu par email, sans mot de passe (comme Binance) :
@@ -13,15 +13,19 @@ import { limiterDebit } from "./limites.js";
  * Le compte est créé au premier code validé, puis initialiserProfil fait le reste (rôle, PIN).
  *
  * Sécurité : seule l'empreinte salée du code est gardée (collection codesEmail, illisible par les
- * clients), 5 essais au plus par code, un code ne sert qu'une fois, débit limité par adresse et
- * par appareil. Les réponses sont les mêmes que l'adresse ait un compte ou non.
+ * clients), 5 essais au plus par code, un code ne sert qu'une fois, débit limité par appareil et par
+ * adresse. Chaque demande a son propre code, lié à un numéro de demande secret rendu à l'appareil :
+ * quelqu'un d'autre ne peut ni remplacer le code d'une personne, ni épuiser ses essais.
+ * Les réponses sont les mêmes que l'adresse ait un compte ou non (sauf si le plafond du jour des
+ * adresses sans compte est atteint : les comptes existants doivent pouvoir continuer à se connecter).
  *
  * Envoi : un document dans « mail », envoyé puis effacé par envoiEmail.ts (service Brevo).
  * Sur les émulateurs, le code s'affiche aussi dans le journal des fonctions.
  */
 const DUREE_MS = 10 * 60 * 1000;
 const ESSAIS_MAX = 5;
-const DELAI_RENVOI_S = 60;
+const DELAI_RENVOI_S = LIMITES.demanderCodeEmailRenvoi.fenetreS;
+const DEMANDE = /^[0-9a-f]{32}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const empreinte = (texte: string) => createHash("sha256").update(texte).digest("hex");
@@ -35,11 +39,17 @@ function lireEmail(data: unknown) {
   return email;
 }
 
-/** Limite par adresse et par appareil (adresse IP), même sans être connecté. */
-async function limiter(action: string, email: string, ip: string | undefined) {
-  await limiterDebit(`email_${empreinte(email).slice(0, 32)}`, action);
-  if (ip) await limiterDebit(`ip_${empreinte(ip).slice(0, 32)}`, `${action}Appareil`);
+/**
+ * Adresse IP de l'appareil : la dernière de X-Forwarded-For, ajoutée par Google. Les précédentes
+ * (et req.ip, qui rend la première) sont écrites par l'appelant, qui peut en inventer.
+ */
+export function adresseAppareil(req: { headers: Record<string, unknown>; socket?: { remoteAddress?: string } } | undefined): string {
+  const entete = req?.headers["x-forwarded-for"];
+  const liste = (Array.isArray(entete) ? entete.join(",") : typeof entete === "string" ? entete : "").split(",");
+  return liste[liste.length - 1].trim() || req?.socket?.remoteAddress || "inconnue";
 }
+
+const cle = (prefixe: string, valeur: string) => `${prefixe}_${empreinte(valeur).slice(0, 32)}`;
 
 function messageEmail(code: string) {
   return {
@@ -60,26 +70,37 @@ function messageEmail(code: string) {
 
 export const demanderCodeEmail = onCall(OPTIONS_APPEL, async (req) => {
   const email = lireEmail(req.data);
-  await limiter("demanderCodeEmail", email, req.rawRequest?.ip);
+  const ip = adresseAppareil(req.rawRequest);
+  const couple = cle("emailip", `${email}|${ip}`);
+  // D'abord ce qui ne freine que l'appelant ; l'adresse n'est comptée que si un code part vraiment.
+  await limiterDebit(cle("ip", ip), "demanderCodeEmailAppareil");
+  await limiterDebit(couple, "demanderCodeEmailRenvoi");
+  await limiterDebit(couple, "demanderCodeEmailCouple");
+  await limiterDebit(couple, "demanderCodeEmailCoupleJour");
+  await limiterDebit(cle("email", email), "demanderCodeEmailAdresse");
+  const connu = await getAuth().getUserByEmail(email).then(() => true, (e: { code?: string }) => {
+    if (e.code !== "auth/user-not-found") throw e;
+    return false;
+  });
+  if (!connu) await limiterDebit("codes_nouvelles_adresses", "demanderCodeEmailNouveaux");
 
-  const ref = db.doc(`codesEmail/${empreinte(email)}`);
+  const codes = db.collection("codesEmail");
+  const adresse = empreinte(email);
+  const demande = randomBytes(16).toString("hex");
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const sel = randomBytes(16).toString("hex");
   const maintenant = Date.now();
 
-  const attente = await db.runTransaction(async (tx) => {
-    const avant = (await tx.get(ref)).data();
-    const ecoule = avant ? (maintenant - Number(avant.envoyeA)) / 1000 : Infinity;
-    if (ecoule < DELAI_RENVOI_S) return Math.ceil(DELAI_RENVOI_S - ecoule);
-    tx.set(ref, { empreinte: empreinte(sel + code), sel, essais: 0, envoyeA: maintenant, expire: maintenant + DUREE_MS });
-    tx.create(db.collection("mail").doc(), { to: email, message: messageEmail(code), creeLe: FieldValue.serverTimestamp() });
-    return 0;
-  });
-  if (attente > 0) {
-    throw new HttpsError("resource-exhausted", `Un code vient d'être envoyé. Réessayez dans ${attente} secondes.`, { attente });
+  const lot = db.batch();
+  // Ménage : les anciens codes expirés de cette adresse.
+  for (const d of (await codes.where("adresse", "==", adresse).limit(100).get()).docs) {
+    if (maintenant > Number(d.data().expire)) lot.delete(d.ref);
   }
+  lot.create(codes.doc(empreinte(demande)), { adresse, empreinte: empreinte(sel + code), sel, essais: 0, expire: maintenant + DUREE_MS });
+  lot.create(db.collection("mail").doc(), { to: email, message: messageEmail(code), creeLe: FieldValue.serverTimestamp() });
+  await lot.commit();
   if (process.env.FUNCTIONS_EMULATOR === "true") logger.info(`Émulateurs : code de connexion de ${email} : ${code}`);
-  return { envoye: true, validiteMinutes: DUREE_MS / 60000, renvoiSecondes: DELAI_RENVOI_S };
+  return { envoye: true, demande, validiteMinutes: DUREE_MS / 60000, renvoiSecondes: DELAI_RENVOI_S };
 });
 
 export const verifierCodeEmail = onCall(OPTIONS_APPEL, async (req) => {
@@ -87,13 +108,14 @@ export const verifierCodeEmail = onCall(OPTIONS_APPEL, async (req) => {
   const brut = (req.data as { code?: unknown } | null)?.code;
   const code = typeof brut === "string" ? brut.replace(/\D/g, "") : "";
   if (code.length !== 6) throw new HttpsError("invalid-argument", "Le code a 6 chiffres.");
-  await limiter("verifierCodeEmail", email, req.rawRequest?.ip);
+  const demande = String((req.data as { demande?: unknown }).demande ?? "");
+  if (!DEMANDE.test(demande)) throw new HttpsError("invalid-argument", "Demandez un nouveau code.");
+  await limiterDebit(cle("ip", adresseAppareil(req.rawRequest)), "verifierCodeEmailAppareil");
 
-  const ref = db.doc(`codesEmail/${empreinte(email)}`);
+  const ref = db.doc(`codesEmail/${empreinte(demande)}`);
   const resultat = await db.runTransaction(async (tx) => {
     const d = (await tx.get(ref)).data();
-    if (!d || Date.now() > Number(d.expire)) {
-      if (d) tx.delete(ref);
+    if (!d || d.adresse !== empreinte(email) || Date.now() > Number(d.expire)) {
       return "expire" as const;
     }
     const attendu = Buffer.from(String(d.empreinte), "hex");

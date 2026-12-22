@@ -173,6 +173,26 @@ Mode maintenance (`parametres/maintenance`, réglé par `definirMaintenance`) :
 - Retraits : sélection, export par opérateur pour le paiement de masse, « Marquer la sélection payée ».
 - Plus tard : agrégateur (FeexPay en priorité) quand le volume le justifie ; les paiements simulés restent pour les tests.
 
+## Corrections de sécurité (2026-12-22, à la demande de l'utilisateur)
+
+- **Droits à jour** : `onAppel` (`compte.ts`), `firestore.rules` et `storage.rules` relisent `users/{uid}`. Compte suspendu, rôle retiré ou pays changé : plus aucun droit tout de suite. Conséquence : tout compte de test doit avoir un profil avec `role`, `statut: "actif"` et `pays`.
+- **Paiement déclaré par le distributeur** : ne dispense plus le livreur d'encaisser tant que l'administration n'a pas confirmé (`paiement.declarePar`). Payé en espèces entre-temps : la déclaration ne peut plus être confirmée.
+- **PIN** remplacé sans l'ancien : retraits bloqués 24 heures (`retraitsBloquesJusqua`) et notification.
+- **Codes email** : chaque demande a son code et un numéro secret `demande`, à renvoyer avec le code. Un tiers ne bloque plus une adresse avec un seul appareil. L'adresse IP est la dernière de `X-Forwarded-For` (à confirmer en ligne).
+- **Fichiers** : photos et captures vérifiées par le serveur (`fichiers.ts`), pas de SVG, captures et preuves limitées au pays (`capturesDeclarees`).
+- **Règles** : types et tailles contrôlés sur profils, positions et boutiques ; la liste des boutiques n'est plus lisible (une boutique s'ouvre par son lien).
+- **Site** : en-têtes de sécurité dans `firebase.json` ; `GardeErreur` évite une administration blanche. Une nouvelle adresse externe appelée par le site doit être ajoutée à `connect-src`.
+- **Android** : sauvegarde Google coupée pour FBO+, écrans PIN, wallet et identité protégés des captures (versions publiées), copie hors ligne effacée au démarrage qui suit une déconnexion.
+- **Limites acceptées** : pas de PIN pour le retrait d'un livreur (nouveau numéro signalé à l'administration) ; un attaquant avec beaucoup d'adresses IP peut encore saturer les codes d'une adresse email (Google reste possible).
+
+## Protection des paiements par agrégateur (2026-12-22, à la demande de l'utilisateur)
+
+- Aucun agrégateur n'est branché (`AGREGATEUR = null` dans `firebase/functions/src/agregateur.ts`) : dépôts et paiement mobile à la livraison restent fermés en ligne. Reste à faire après le choix : le fichier du fournisseur (création, vérification, notification), sa clé avec `defineSecret`, et les écrans des applications.
+- `paiements.ts` : une notification reçue n'est jamais crue. Le serveur interroge l'agrégateur, compare référence, montant et devise, puis crédite une seule fois. Tout écart devient une `anomalie`, écrite dans `auditLogs` (`paiement_anomalie`), sans crédit : il n'y a pas encore d'écran admin pour les traiter.
+- Le lien de paiement est refusé s'il n'est pas en HTTPS sur le domaine de l'agrégateur.
+- Le contrat `Agregateur` ne contient ni virement ni remboursement. Ne pas en ajouter : les retraits restent payés à la main.
+- Fiches `intentionsPaiement` fermées à toutes les applications. Tests : `firebase/tests/paiements.test.ts`, avec un faux agrégateur.
+
 ## Répartition automatique de l'argent (2026-11-12)
 
 - Le distributeur indique librement **ce que paie le client** et qui paie la livraison, puis confirme le montant. Si ce prix ne couvre pas la validation, la livraison (non facturée au client) et la commission, le **complément est pris sur son wallet** à la commande ; sans solde suffisant, la commande est refusée. L'excédent éventuel revient au bénéfice à la répartition.

@@ -1,3 +1,4 @@
+import { adresseAppareil } from "../functions/src/codeEmail";
 import { createHash, randomUUID } from "node:crypto";
 import { deleteApp, initializeApp as initClient } from "firebase/app";
 import { connectAuthEmulator, getAuth as getClientAuth, signInWithCustomToken, signInWithEmailAndPassword } from "firebase/auth";
@@ -31,7 +32,7 @@ async function compte(role?: string, avecTelephone = true, email?: string, email
     ...(email ? { email, emailVerified: emailVerifie } : {}),
   });
   if (role) await getAuth().setCustomUserClaims(uid, role === "fbo" ? { role } : { role, pays: "Burkina Faso" });
-  if (role && role !== "fbo") await getFirestore().doc(`users/${uid}`).set({ pays: "Burkina Faso" }, { merge: true });
+  if (role) await getFirestore().doc(`users/${uid}`).set({ role, statut: "actif", pays: "Burkina Faso" }, { merge: true });
 
   const app = initClient({ apiKey: "demo", projectId: PROJET }, uid);
   applis.push(app);
@@ -331,37 +332,61 @@ describe("connexion par code email (sans mot de passe)", () => {
   it("crée le compte au premier code, puis le profil distributeur ; un code ne sert qu'une fois", async () => {
     const tel = appareil();
     const email = adresse();
-    expect(await tel.appeler("demanderCodeEmail", { email: ` ${email.toUpperCase()} ` })).toMatchObject({ envoye: true });
+    const { demande, envoye } = await tel.appeler("demanderCodeEmail", { email: ` ${email.toUpperCase()} ` });
+    expect(envoye).toBe(true);
     const code = await dernierCode(email);
-    const { jeton } = await tel.appeler("verifierCodeEmail", { email, code });
+    const { jeton } = await tel.appeler("verifierCodeEmail", { email, demande, code });
     await signInWithCustomToken(tel.auth, jeton);
     expect(await tel.appeler("initialiserProfil")).toEqual({ role: "fbo", aPin: false });
     expect((await getAuth().getUserByEmail(email)).emailVerified).toBe(true);
-    expect(await codeErreur(tel.appeler("verifierCodeEmail", { email, code }))).toBe("functions/deadline-exceeded");
+    expect(await codeErreur(tel.appeler("verifierCodeEmail", { email, demande, code }))).toBe("functions/deadline-exceeded");
   });
 
   it("5 faux codes au plus, puis le code est détruit", async () => {
     const tel = appareil();
     const email = adresse();
-    await tel.appeler("demanderCodeEmail", { email });
+    const { demande } = await tel.appeler("demanderCodeEmail", { email });
     const code = await dernierCode(email);
     const faux = String((Number(code) + 1) % 1_000_000).padStart(6, "0");
     for (let i = 0; i < 5; i++) {
-      expect(await codeErreur(tel.appeler("verifierCodeEmail", { email, code: faux }))).toBe("functions/permission-denied");
+      expect(await codeErreur(tel.appeler("verifierCodeEmail", { email, demande, code: faux }))).toBe("functions/permission-denied");
     }
-    expect(await codeErreur(tel.appeler("verifierCodeEmail", { email, code }))).toBe("functions/deadline-exceeded");
+    expect(await codeErreur(tel.appeler("verifierCodeEmail", { email, demande, code }))).toBe("functions/deadline-exceeded");
   });
 
   it("un code expiré ne sert plus ; pas de nouveau code avant 60 secondes", async () => {
     const tel = appareil();
     const email = adresse();
-    await tel.appeler("demanderCodeEmail", { email });
+    const { demande } = await tel.appeler("demanderCodeEmail", { email });
     expect(await codeErreur(tel.appeler("demanderCodeEmail", { email }))).toBe("functions/resource-exhausted");
-    const cle = createHash("sha256").update(email).digest("hex");
+    const cle = createHash("sha256").update(demande).digest("hex");
     await getFirestore().doc(`codesEmail/${cle}`).update({ expire: Date.now() - 1000 });
     const code = await dernierCode(email);
-    expect(await codeErreur(tel.appeler("verifierCodeEmail", { email, code }))).toBe("functions/deadline-exceeded");
+    expect(await codeErreur(tel.appeler("verifierCodeEmail", { email, demande, code }))).toBe("functions/deadline-exceeded");
     expect(await codeErreur(tel.appeler("demanderCodeEmail", { email: "pas-une-adresse" }))).toBe("functions/invalid-argument");
+  });
+
+  it("un tiers ne bloque pas la connexion d'une victime, et n'utilise pas son code", async () => {
+    const victime = appareil();
+    const tiers = appareil();
+    const email = adresse();
+    const { demande } = await victime.appeler("demanderCodeEmail", { email });
+    const code = await dernierCode(email);
+    // Sans le numéro de demande, même le bon code est refusé, et les essais de la victime restent intacts.
+    const autre = "0".repeat(32);
+    for (let i = 0; i < 6; i++) {
+      expect(await codeErreur(tiers.appeler("verifierCodeEmail", { email, demande: autre, code }))).toBe("functions/deadline-exceeded");
+    }
+    expect(await codeErreur(tiers.appeler("demanderCodeEmail", { email }))).toBe("functions/resource-exhausted");
+    expect(await codeErreur(tiers.appeler("verifierCodeEmail", { email: adresse(), demande, code }))).toBe("functions/deadline-exceeded");
+    expect((await victime.appeler("verifierCodeEmail", { email, demande, code })).jeton).toBeTruthy();
+  });
+
+  it("l'adresse IP retenue est celle ajoutée par Google, pas celle inventée par l'appelant", () => {
+    const ip = (v: unknown) => adresseAppareil({ headers: { "x-forwarded-for": v }, socket: { remoteAddress: "9.9.9.9" } });
+    expect(ip("1.1.1.1, 2.2.2.2,41.0.0.7")).toBe("41.0.0.7");
+    expect(ip(["1.1.1.1", "41.0.0.7"])).toBe("41.0.0.7");
+    expect(ip(undefined)).toBe("9.9.9.9");
   });
 
   it("retrouve le compte existant de la même adresse et applique une invitation", async () => {
@@ -369,8 +394,8 @@ describe("connexion par code email (sans mot de passe)", () => {
     const ancien = await getAuth().createUser({ email, emailVerified: false });
     await getFirestore().doc(`invitations/${email}`).set({ role: "livreur", pays: "Burkina Faso", nom: "Awa" });
     const tel = appareil();
-    await tel.appeler("demanderCodeEmail", { email });
-    const { jeton } = await tel.appeler("verifierCodeEmail", { email, code: await dernierCode(email) });
+    const { demande } = await tel.appeler("demanderCodeEmail", { email });
+    const { jeton } = await tel.appeler("verifierCodeEmail", { email, demande, code: await dernierCode(email) });
     const { user } = await signInWithCustomToken(tel.auth, jeton);
     expect(user.uid).toBe(ancien.uid);
     expect((await tel.appeler("initialiserProfil")).role).toBe("livreur");
@@ -382,8 +407,8 @@ describe("connexion par code email (sans mot de passe)", () => {
     const pirate = await getAuth().createUser({ email, password: "Attaquant#123", emailVerified: false });
     await getFirestore().doc(`invitations/${email}`).set({ role: "admin", pays: "Burkina Faso", nom: "Victime" });
     const tel = appareil();
-    await tel.appeler("demanderCodeEmail", { email });
-    const { jeton } = await tel.appeler("verifierCodeEmail", { email, code: await dernierCode(email) });
+    const { demande } = await tel.appeler("demanderCodeEmail", { email });
+    const { jeton } = await tel.appeler("verifierCodeEmail", { email, demande, code: await dernierCode(email) });
     const { user } = await signInWithCustomToken(tel.auth, jeton);
     expect(user.uid).toBe(pirate.uid);
     expect((await tel.appeler("initialiserProfil")).role).toBe("admin");

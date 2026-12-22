@@ -26,6 +26,8 @@ export const commanderEnBoutique = onAppel("commanderEnBoutique", OPTIONS_APPEL,
   const quartier = texte(d.quartier, 120);
   if (!nom) throw new HttpsError("invalid-argument", "Indiquez votre nom et prénom.");
   if (!TELEPHONE.test(telephone)) throw new HttpsError("invalid-argument", "Numéro de téléphone invalide.");
+  const chiffres = telephone.replace(/\D/g, "");
+  if (chiffres.length < 8) throw new HttpsError("invalid-argument", "Numéro de téléphone invalide.");
   if (telephone2 && !TELEPHONE.test(telephone2)) throw new HttpsError("invalid-argument", "Deuxième numéro invalide.");
   if (!quartier) throw new HttpsError("invalid-argument", "Indiquez votre quartier.");
 
@@ -52,7 +54,8 @@ export const commanderEnBoutique = onAppel("commanderEnBoutique", OPTIONS_APPEL,
 
   // Une nouvelle session anonyme repart à zéro : ces limites-là ne dépendent pas de la session.
   await limiterDebit(`boutique_${fboId}`, "commandesRecuesBoutique");
-  await limiterDebit(`tel_${telephone}`, "commandesBoutiqueParNumero");
+  // Les 8 derniers chiffres : espaces, « + » et indicatif ne donnent pas un nouveau compteur.
+  await limiterDebit(`tel_${chiffres.slice(-8)}`, "commandesBoutiqueParNumero");
 
   const ref = db.collection("commandesBoutique").doc();
   await ref.create({

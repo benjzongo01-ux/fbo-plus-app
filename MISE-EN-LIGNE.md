@@ -103,7 +103,22 @@ Pages demandées par Google Play :
 
 Les faire relire par une personne compétente en droit avant la publication.
 
+## Le jour où vous choisissez un agrégateur de paiement
+
+Rien n'est à faire tant que le paiement mobile automatique n'est pas ouvert. À régler dans votre compte marchand, vous-même :
+
+1. Mot de passe unique et **double authentification**, pour chaque personne qui a accès au compte.
+2. **Désactiver les virements et remboursements par API** (parfois « payout » ou « transfer »). S'ils ne peuvent pas être désactivés, le demander au support avant de signer.
+3. Activer une alerte à chaque virement, et virer régulièrement le solde vers votre banque.
+4. Ne jamais envoyer la clé secrète par message, ni la mettre dans une application ou sur le site. Elle s'enregistre avec `firebase functions:secrets:set`, comme celle de Brevo.
+5. Si une clé a pu être vue par quelqu'un, la remplacer tout de suite chez l'agrégateur.
+
 ## 8. À essayer avant d'inviter du monde
+
+- Au premier envoi des règles Storage, Firebase demande l'autorisation de lire Firestore : **répondre oui**. Sinon, toutes les photos sont refusées.
+- Se connecter à l'admin avec Google et ouvrir une boutique : si une page reste vide, une adresse manque dans `Content-Security-Policy` (`firebase/firebase.json`).
+- Relancer le contrôle « vibe-check » sur l'adresse en ligne : le simulateur local ignore les en-têtes de sécurité du site.
+- Suspendre un compte de test pendant qu'il est ouvert : il doit être bloqué tout de suite.
 
 - Recevoir un code email et se connecter ; se connecter avec Google.
 - Inviter un livreur, valider son identité.

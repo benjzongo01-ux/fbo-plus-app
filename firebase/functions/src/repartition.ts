@@ -1,10 +1,11 @@
-import { randomBytes } from "node:crypto";
+import type { Agregateur } from "./agregateur.js";
 import { DocumentReference, FieldValue, Transaction } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { HttpsError } from "firebase-functions/v2/https";
 import { db, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
+import { creerIntention, exigerAgregateur, exigerDevise, lienDe, nouvelleReference, ouvrirPaiement } from "./paiements.js";
 import { identiteDe, lireWallet, mouvementSysteme, numeroMobile, operateurDuPays, paiementSimule } from "./wallet.js";
 
 /**
@@ -234,37 +235,59 @@ export async function preparerMouvementWallet(
 export const demanderPaiementLivraison = onAppel("demanderPaiementLivraison", OPTIONS_APPEL, async (req) => {
   const uid = req.auth?.uid;
   if (!uid || req.auth?.token.role !== "livreur") throw new HttpsError("permission-denied", "Réservé aux livreurs.");
-  const d = (req.data ?? {}) as Record<string, unknown>;
+  const agregateur = paiementSimule() ? null : exigerAgregateur("Le paiement mobile n'est pas encore ouvert : encaissez en espèces.");
+  return creerPaiementLivraison(uid, (req.data ?? {}) as Record<string, unknown>, agregateur);
+});
+
+/** Sans agrégateur : paiement simulé, réservé aux émulateurs. */
+export async function creerPaiementLivraison(uid: string, d: Record<string, unknown>, agregateur: Agregateur | null) {
   const id = typeof d.id === "string" ? d.id.slice(0, 200) : "";
   const refPaiement = db.doc(`paiements/${id}`);
+  if (!agregateur && !paiementSimule()) throw new HttpsError("unavailable", "Le paiement mobile n'est pas encore ouvert : encaissez en espèces.");
+  const nouvelle = nouvelleReference();
 
-  return db.runTransaction(async (tx) => {
+  const p = await db.runTransaction(async (tx) => {
     const livraison = (await tx.get(db.doc(`deliveries/${id}`))).data();
     if (!livraison || livraison.livreurId !== uid) throw new HttpsError("permission-denied", "Cette mission ne vous est pas assignée.");
     if (livraison.statut !== "en_livraison") throw new HttpsError("failed-precondition", "La livraison n'est pas en cours.");
     const commande = (await tx.get(db.doc(`orders/${id}`))).data()!;
     const existant = (await tx.get(refPaiement)).data();
-    if (existant?.statut === "confirme") return { statut: "confirme", montant: existant.montant, reference: existant.reference };
-    if (!paiementSimule()) throw new HttpsError("unavailable", "Le paiement mobile n'est pas encore ouvert : encaissez en espèces.");
+    if (existant?.statut === "confirme") return { cree: false, statut: "confirme", montant: existant.montant, reference: existant.reference, operateur: "", numero: null };
+    // Déjà payée autrement (paiement déclaré, wallet) : ne pas faire payer le client deux fois.
+    if (["confirme", "a_verifier"].includes(commande.paiement?.statut)) throw new HttpsError("failed-precondition", "Cette commande a déjà un paiement.");
     const pays = String(commande.pays || PAYS_DEFAUT);
-    const reference = `FBO-${randomBytes(4).toString("hex").toUpperCase()}`;
     const montant = Number(livraison.montantAEncaisser);
+    const operateur = operateurDuPays(d.operateur, pays);
+    const numero = d.numero ? numeroMobile(d.numero, pays) : null;
+    // Paiement déjà ouvert, même montant : on rend le même lien, sinon le client pourrait payer deux fois.
+    if (agregateur && existant?.statut === "en_attente" && existant.fournisseur === agregateur.nom && existant.montant === montant) {
+      return { cree: false, statut: "en_attente", montant, reference: existant.reference, operateur, numero };
+    }
+    if (agregateur) creerIntention(tx, agregateur, nouvelle, { type: "livraison", cibleId: id, uid, montant, devise: exigerDevise(pays) });
     tx.set(refPaiement, {
       commandeId: id,
       livreurId: uid,
       fboId: commande.fboId,
       pays,
       montant,
-      operateur: operateurDuPays(d.operateur, pays),
-      numero: d.numero ? numeroMobile(d.numero, pays) : null,
-      reference,
+      operateur,
+      numero,
+      reference: nouvelle,
       statut: "en_attente",
-      fournisseur: "simule",
+      fournisseur: agregateur?.nom ?? "simule",
       creeLe: FieldValue.serverTimestamp(),
     });
-    return { statut: "en_attente", montant, reference, qr: `https://pay.fboplus.app/p/${reference}` };
+    return { cree: true, statut: "en_attente", montant, reference: nouvelle, operateur, numero };
   });
-});
+  const reponse = { statut: p.statut, montant: p.montant, reference: p.reference };
+  if (p.statut === "confirme") return reponse;
+  // Simulation : domaine réservé « .invalid », que personne ne peut acheter pour détourner un paiement.
+  if (!agregateur) return { ...reponse, qr: `https://paiement-simule.invalid/${p.reference}` };
+  const lien = p.cree
+    ? await ouvrirPaiement(agregateur, p.reference, { description: "Commande FBO+", operateur: p.operateur, numero: p.numero })
+    : await lienDe(p.reference);
+  return { ...reponse, qr: lien };
+}
 
 /** Émulateurs uniquement : joue la confirmation du client (au lancement : notification de l'agrégateur). */
 export const confirmerPaiementSimule = onAppel("confirmerPaiementSimule", OPTIONS_APPEL, async (req) => {

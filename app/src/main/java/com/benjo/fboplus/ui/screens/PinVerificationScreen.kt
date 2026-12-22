@@ -25,6 +25,7 @@ fun PinVerificationScreen(
     onVerifie: () -> Unit,
     onOublie: () -> Unit
 ) {
+    EcranProtege()
     val context = LocalContext.current
     val activity = context as FragmentActivity
     val storage = remember { SecureTokenStorage(context) }

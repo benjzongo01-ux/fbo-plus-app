@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminDb, cle, codeErreur, compte, fermerApplis, preparerAdmin } from "./outils.js";
+import { adminDb, cle, codeErreur, compte, fermerApplis, preparerAdmin, photo } from "./outils.js";
 
 /*
  * Répartition automatique de l'argent d'une commande livrée et régularisation au siège.
@@ -55,7 +55,7 @@ async function livrer(options: { prixClient?: number; clientPaieLivraison?: bool
   await livreur.appeler("terminerLivraison", {
     id,
     montantEncaisse: options.mobile ? 0 : c.total,
-    preuvePhoto: `deliveries/${id}/${livreur.uid}/photo.jpg`,
+    preuvePhoto: await photo(`deliveries/${id}/${livreur.uid}/photo.jpg`),
   });
   return { u, operateur, livreur, id, total: c.total as number, creeTotal: total as number };
 }

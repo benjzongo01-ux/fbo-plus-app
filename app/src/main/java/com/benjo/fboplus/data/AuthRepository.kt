@@ -60,14 +60,17 @@ class AuthRepository(
         auth.signInWithCredential(GoogleAuthProvider.getCredential(jeton, null)).await()
     }
 
+    /** Numéro secret de la dernière demande : le code reçu ne marche qu'avec lui. */
+    private var demandeCode = ""
+
     /** Envoie un code de connexion à 6 chiffres à cette adresse (pas de mot de passe). */
     suspend fun demanderCodeEmail(email: String) {
-        appeler("demanderCodeEmail", mapOf("email" to email.trim()))
+        demandeCode = appeler("demanderCodeEmail", mapOf("email" to email.trim()))["demande"] as String
     }
 
     /** Le bon code donne un jeton : le compte est créé au besoin, l'adresse est prouvée. */
     suspend fun verifierCodeEmail(email: String, code: String) {
-        val data = appeler("verifierCodeEmail", mapOf("email" to email.trim(), "code" to code))
+        val data = appeler("verifierCodeEmail", mapOf("email" to email.trim(), "code" to code, "demande" to demandeCode))
         auth.signInWithCustomToken(data["jeton"] as String).await()
     }
 
@@ -77,6 +80,7 @@ class AuthRepository(
      */
     fun deconnecter() {
         if (!BuildConfig.EMULATEUR_FIREBASE) runCatching { com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken() }
+        CacheLocal.preparerEffacement()
         auth.signOut()
     }
 

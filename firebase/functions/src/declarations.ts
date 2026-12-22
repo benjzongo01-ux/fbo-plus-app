@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { db, exigerConnexion, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
+import { exigerPhoto } from "./fichiers.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
 import { preparerRepartition } from "./repartition.js";
@@ -43,7 +44,7 @@ const cleVerrou = (operateur: string, reference: string) =>
 function capture(valeur: unknown, uid: string): string | null {
   const chemin = texte(valeur, 300);
   if (!chemin) return null;
-  if (!chemin.startsWith(`declarations/${uid}/`)) throw new HttpsError("invalid-argument", "Capture invalide.");
+  if (!chemin.startsWith(`declarations/${uid}/`) || !/^[\w.-]{1,120}$/.test(chemin.slice(`declarations/${uid}/`.length))) throw new HttpsError("invalid-argument", "Capture invalide.");
   return chemin;
 }
 
@@ -60,6 +61,7 @@ export const declarerPaiement = onAppel("declarerPaiement", OPTIONS_APPEL, async
   if (!type) throw new HttpsError("invalid-argument", "Type de paiement invalide.");
   const reference = referenceTransaction(d.reference);
   const chemin = capture(d.capture, uid);
+  if (chemin) await exigerPhoto(chemin, "La capture n'a pas été reçue : ajoutez-la à nouveau.");
 
   const resultat = await db.runTransaction(async (tx) => {
     let pays: string;
@@ -136,10 +138,12 @@ export const declarerPaiement = onAppel("declarerPaiement", OPTIONS_APPEL, async
     });
     if (refCommande) {
       tx.update(refCommande, {
-        paiement: { mode: "mobile_money", statut: "a_verifier", operateur, reference, montant, declarationId: declarationRef.id },
+        paiement: { mode: "mobile_money", statut: "a_verifier", operateur, reference, montant, declarationId: declarationRef.id, declarePar: role },
         updatedAt: FieldValue.serverTimestamp(),
       });
     }
+    // Pays de la capture, lu par storage.rules : seule l'administration de ce pays peut l'ouvrir.
+    if (chemin) tx.set(db.doc(`capturesDeclarees/${uid}_${chemin.split("/")[2]}`), { pays, declarationId: declarationRef.id });
     return { id: declarationRef.id, statut: "en_attente", montant, deja: false };
   });
 
@@ -169,6 +173,12 @@ export const deciderDeclaration = onAppel("deciderDeclaration", OPTIONS_APPEL, a
 
     // Lectures.
     const livraison = refLivraison ? (await tx.get(refLivraison)).data() : undefined;
+    if (accepter && livraison?.statut === "livree" && livraison.encaissement === "especes") {
+      throw new HttpsError(
+        "failed-precondition",
+        "Cette commande a déjà été payée en espèces au livreur. Si l'argent est aussi arrivé sur ce numéro, remboursez le client, puis refusez ce paiement avec ce motif.",
+      );
+    }
     let repartir: (() => void) | null = null;
     let crediter: (() => void) | null = null;
     if (accepter && declaration.type === "commande" && livraison?.statut === "livree" && livraison.encaissement === "mobile_money") {
