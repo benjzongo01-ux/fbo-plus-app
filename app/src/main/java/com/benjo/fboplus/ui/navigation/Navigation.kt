@@ -29,7 +29,7 @@ import com.benjo.fboplus.ui.screens.HomeScreen
 import com.benjo.fboplus.ui.screens.VentesScreen
 import com.benjo.fboplus.ui.screens.StatsScreen
 import com.benjo.fboplus.ui.screens.ProfilScreen
-import com.benjo.fboplus.ui.screens.PathologieScreen
+import com.benjo.fboplus.ui.screens.BienEtreScreen
 import com.benjo.fboplus.ui.screens.HistoriqueScreen
 import com.benjo.fboplus.ui.screens.NouvelleCommandeScreen
 import com.benjo.fboplus.ui.screens.ModifierCommandeScreen
@@ -191,7 +191,7 @@ fun FBONavigation() {
                 ) {
                     val items = listOf(
                         Triple("catalogue",   Icons.Filled.Home,        "Accueil"),
-                        Triple("pathologies", Icons.Filled.Favorite,    "Santé"),
+                        Triple("sante", Icons.Filled.Favorite,    "Santé"),
                         Triple("ventes",      Icons.Filled.ShoppingCart, "Ventes"),
                         Triple("stats",       Icons.Filled.BarChart,     "Stats"),
                         Triple("profil",      Icons.Filled.Person,       "Profil"),
@@ -351,8 +351,8 @@ fun FBONavigation() {
                     }
                 )
             }
-            composable("pathologies") {
-                PathologieScreen()
+            composable("sante") {
+                BienEtreScreen()
             }
             composable("ventes") {
                 VentesScreen(

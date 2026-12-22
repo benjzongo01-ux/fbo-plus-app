@@ -7,7 +7,7 @@ data class Product(
     val categorie: String,
     val prixPublic: Int,
     val cc: Double,
-    val pathologies: List<String> = emptyList(),
+    val bienfaits: List<String> = emptyList(),
     val imageRes: Int = 0,
     val description: String = ""
 )

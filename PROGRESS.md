@@ -302,6 +302,11 @@ Défauts trouvés par ce test et corrigés :
 - Un livreur en mission, ou qui doit encore remettre des espèces, ne peut plus changer de pays ni de rôle avant d'avoir fini.
 - Un compte qui reçoit un rôle prend le pays de sa fiche, jamais un ancien pays resté dans ses droits.
 
+## Onglet Santé sans maladies (2026-12-22)
+
+- L'onglet Santé classe les produits par besoin du quotidien (digestion, énergie, articulations, peau…), plus par maladie. Symptômes et risques retirés. Avertissement : ces produits ne remplacent ni un traitement ni un médecin.
+- Fiches produits, formations et boutique : étiquettes et descriptions sans nom de maladie. Garder cette règle pour tout nouveau texte.
+
 ## Test de bout en bout sur téléphone
 
 Réalisé le 2026-11-06 sur TECNO Spark 10C (Android 12), avec les émulateurs Firebase et des codes SMS simulés. Une commande créée dans FBO+ a été suivie en direct pendant son traitement dans l'Admin, puis livrée avec FBO+ Delivery.

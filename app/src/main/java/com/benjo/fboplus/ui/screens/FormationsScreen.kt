@@ -237,7 +237,7 @@ fun FichesProduitsScreen(onRetour: () -> Unit) {
                         Text(p.nameFr, color = WhitePrimary, fontWeight = FontWeight.Bold)
                         Text("${p.categorie} · réf. ${p.ref} · %,d F · %.3f CC".format(Locale.FRANCE, p.prixPublic, p.cc), color = GoldPrimary, fontSize = 12.sp)
                         if (p.description.isNotBlank()) Text(p.description, color = WhiteSub, fontSize = 13.sp, lineHeight = 18.sp)
-                        if (p.pathologies.isNotEmpty()) Text("Conseillé pour : ${p.pathologies.joinToString(", ")}", color = WhiteSub, fontSize = 12.sp)
+                        if (p.bienfaits.isNotEmpty()) Text("Bien-être : ${p.bienfaits.joinToString(", ")}", color = WhiteSub, fontSize = 12.sp)
                     }
                 }
             }

@@ -46,7 +46,7 @@ class ProductViewModel : ViewModel() {
             result = result.filter {
                 it.nameFr.contains(query, ignoreCase = true) ||
                         it.ref.contains(query, ignoreCase = true) ||
-                        it.pathologies.any { p -> p.contains(query, ignoreCase = true) }
+                        it.bienfaits.any { b -> b.contains(query, ignoreCase = true) }
             }
         }
         _products.value = result

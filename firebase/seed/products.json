@@ -126,7 +126,7 @@
     "categorie": "Soins de la peau",
     "prix": 13000,
     "cc": 0.059,
-    "description": "Gel pur d'Aloe vera, premier soin pour la peau en cas de brûlures, coups de soleil ou piqûres, et excellent hydratant au quotidien. 113 g",
+    "description": "Gel pur d'Aloe vera, qui rafraîchit, apaise et hydrate la peau au quotidien, notamment après le soleil. 113 g",
     "actif": true
   },
   {
@@ -146,7 +146,7 @@
     "categorie": "Soins de la peau",
     "prix": 13000,
     "cc": 0.059,
-    "description": "Lotion chauffante à l'Aloe vera, idéale pour soulager les tensions musculaires et articulaires grâce à sa formule apaisante. 118 ml",
+    "description": "Lotion chauffante à l'Aloe vera, idéale pour masser et détendre les muscles après l'effort grâce à sa formule apaisante. 118 ml",
     "actif": true
   },
   {
@@ -176,7 +176,7 @@
     "categorie": "Soins de la peau",
     "prix": 20500,
     "cc": 0.093,
-    "description": "Gel topique à l'Aloe vera et au MSM, conçu pour apaiser les douleurs musculaires et articulaires tout en hydratant la peau en profondeur. 118 ml",
+    "description": "Gel topique à l'Aloe vera et au MSM, conçu pour le confort des muscles et des articulations tout en hydratant la peau en profondeur. 118 ml",
     "actif": true
   },
   {
@@ -356,7 +356,7 @@
     "categorie": "Soins personnels",
     "prix": 17500,
     "cc": 0.079,
-    "description": "Spray premier secours à l'Aloe vera et à la propolis, idéal pour apaiser rapidement la peau en cas de brûlure, coupure ou irritation. 237 ml",
+    "description": "Spray à l'Aloe vera et à la propolis, idéal pour rafraîchir, apaiser et hydrater la peau. 237 ml",
     "actif": true
   },
   {
@@ -596,7 +596,7 @@
     "categorie": "Nutrition",
     "prix": 26000,
     "cc": 0.12,
-    "description": "Formule de santé masculine au lycopène et au zinc, qui soutient la santé de la prostate et la vitalité masculine. 60 capsules",
+    "description": "Formule de santé masculine au lycopène et au zinc, qui soutient la vitalité et le bien-être masculins. 60 capsules",
     "actif": true
   },
   {
@@ -616,7 +616,7 @@
     "categorie": "Nutrition",
     "prix": 26000,
     "cc": 0.12,
-    "description": "Oméga-3 d'huile de poisson et d'huile d'olive, qui soutient la santé du cœur, du cerveau et réduit l'inflammation. 120 capsules",
+    "description": "Oméga-3 d'huile de poisson et d'huile d'olive, qui contribue au bon fonctionnement du cœur et du cerveau. 120 capsules",
     "actif": true
   },
   {
@@ -656,7 +656,7 @@
     "categorie": "Nutrition",
     "prix": 55000,
     "cc": 0.25,
-    "description": "Complément au curcuma, à la Boswellia et à la cerise, anti-inflammatoire naturel puissant pour la mobilité articulaire. 60 capsules",
+    "description": "Complément au curcuma, à la Boswellia et à la cerise, pour la souplesse et la mobilité des articulations. 60 capsules",
     "actif": true
   },
   {

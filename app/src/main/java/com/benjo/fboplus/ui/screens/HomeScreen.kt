@@ -556,15 +556,15 @@ fun PremiumProductModal(
                     )
                 }
 
-                if (product.pathologies.isNotEmpty()) {
+                if (product.bienfaits.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("🏥 Pathologies", fontSize = 11.sp, color = WhiteFaint, fontWeight = FontWeight.Bold)
+                    Text("🌿 Bien-être", fontSize = 11.sp, color = WhiteFaint, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        product.pathologies.forEach { patho ->
+                        product.bienfaits.forEach { bienfait ->
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
@@ -572,7 +572,7 @@ fun PremiumProductModal(
                                     .border(1.dp, GoldPrimary.copy(0.3f), RoundedCornerShape(20.dp))
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
-                                Text(patho, fontSize = 11.sp, color = GoldPrimary)
+                                Text(bienfait, fontSize = 11.sp, color = GoldPrimary)
                             }
                         }
                     }

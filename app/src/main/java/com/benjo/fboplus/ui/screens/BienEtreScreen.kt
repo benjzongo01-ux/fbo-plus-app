@@ -25,30 +25,31 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.benjo.fboplus.data.PATHOLOGIES
-import com.benjo.fboplus.data.PathologieInfo
+import com.benjo.fboplus.data.AVERTISSEMENT_SANTE
+import com.benjo.fboplus.data.BIEN_ETRE
+import com.benjo.fboplus.data.BienEtre
 import com.benjo.fboplus.data.ProductRepository
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PathologieScreen() {
+fun BienEtreScreen() {
 
     var recherche by remember { mutableStateOf("") }
-    var pathologieSelectionnee by remember { mutableStateOf<PathologieInfo?>(null) }
+    var besoinChoisi by remember { mutableStateOf<BienEtre?>(null) }
 
-    val pathologiesFiltrees = remember(recherche) {
-        if (recherche.isEmpty()) PATHOLOGIES
-        else PATHOLOGIES.filter {
+    val besoins = remember(recherche) {
+        if (recherche.isEmpty()) BIEN_ETRE
+        else BIEN_ETRE.filter {
             it.nom.contains(recherche, ignoreCase = true) ||
-                    it.pathologiesSimilaires.any { s -> s.contains(recherche, ignoreCase = true) }
+                    it.description.contains(recherche, ignoreCase = true)
         }
     }
 
-    // ── ÉCRAN DÉTAIL D'UNE PATHOLOGIE ──
-    pathologieSelectionnee?.let { patho ->
-        val produits = remember(patho) {
+    // ── DÉTAIL D'UN BESOIN ──
+    besoinChoisi?.let { besoin ->
+        val produits = remember(besoin) {
             ProductRepository.allProducts.filter { p ->
-                patho.produitsRefs.contains(p.ref)
+                besoin.produitsRefs.contains(p.ref)
             }
         }
 
@@ -67,12 +68,12 @@ fun PathologieScreen() {
                         .padding(top = 52.dp, start = 16.dp, end = 16.dp, bottom = 20.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { pathologieSelectionnee = null }) {
+                        IconButton(onClick = { besoinChoisi = null }) {
                             Icon(Icons.Filled.ArrowBack, contentDescription = null, tint = GoldPrimary)
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            "${patho.emoji} ${patho.nom}",
+                            "${besoin.emoji} ${besoin.nom}",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 20.sp,
                             color = GoldPrimary
@@ -93,69 +94,11 @@ fun PathologieScreen() {
                         .padding(16.dp)
                 ) {
                     Column {
-                        Text("📋 Description", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = GoldPrimary)
+                        Text("📋 En bref", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = GoldPrimary)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(patho.description, fontSize = 13.sp, color = WhiteSub, lineHeight = 20.sp)
-                    }
-                }
-            }
-
-            // Symptômes
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(BlackCard)
-                        .border(1.dp, Color(0xFF2979FF).copy(0.3f), RoundedCornerShape(16.dp))
-                        .padding(16.dp)
-                ) {
-                    Column {
-                        Text("🔍 Symptômes", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF2979FF))
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(patho.symptomes, fontSize = 13.sp, color = WhiteSub, lineHeight = 20.sp)
-                    }
-                }
-            }
-
-            // Risques si négligé
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(BlackCard)
-                        .border(1.dp, Color(0xFFFF1744).copy(0.3f), RoundedCornerShape(16.dp))
-                        .padding(16.dp)
-                ) {
-                    Column {
-                        Text("⚠️ Risques si négligé", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFFF1744))
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(patho.risquesSiNeglige, fontSize = 13.sp, color = WhiteSub, lineHeight = 20.sp)
-                    }
-                }
-            }
-
-            // Pathologies similaires
-            if (patho.pathologiesSimilaires.isNotEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(BlackSurface)
-                            .border(1.dp, BlackBorder, RoundedCornerShape(16.dp))
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            patho.pathologiesSimilaires.joinToString(" · "),
-                            fontSize = 12.sp,
-                            color = WhiteFaint,
-                            lineHeight = 18.sp
-                        )
+                        Text(besoin.description, fontSize = 13.sp, color = WhiteSub, lineHeight = 20.sp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(AVERTISSEMENT_SANTE, fontSize = 12.sp, color = WhiteFaint, lineHeight = 18.sp)
                     }
                 }
             }
@@ -164,7 +107,7 @@ fun PathologieScreen() {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    "  💊 Produits entrant dans ce traitement (${produits.size})",
+                    "  🌿 Produits conseillés (${produits.size})",
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     color = GoldPrimary,
@@ -272,7 +215,7 @@ fun PathologieScreen() {
         return
     }
 
-    // ── ÉCRAN LISTE DES PATHOLOGIES ──
+    // ── LISTE DES BESOINS ──
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -286,13 +229,13 @@ fun PathologieScreen() {
         ) {
             Column {
                 Text(
-                    "🏥 Santé",
+                    "🌿 Santé",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 28.sp,
                     color = GoldPrimary
                 )
                 Text(
-                    "Trouve les produits pour ta pathologie",
+                    "Trouve les produits pour ton bien-être",
                     fontSize = 11.sp,
                     color = WhiteSub
                 )
@@ -327,7 +270,7 @@ fun PathologieScreen() {
                             ),
                             decorationBox = { innerTextField ->
                                 if (recherche.isEmpty()) {
-                                    Text("Rechercher une pathologie...", color = WhiteFaint, fontSize = 14.sp)
+                                    Text("Rechercher : digestion, énergie...", color = WhiteFaint, fontSize = 14.sp)
                                 }
                                 innerTextField()
                             },
@@ -351,9 +294,12 @@ fun PathologieScreen() {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(pathologiesFiltrees) { patho ->
+            item {
+                Text(AVERTISSEMENT_SANTE, fontSize = 12.sp, color = WhiteFaint, lineHeight = 18.sp)
+            }
+            items(besoins) { besoin ->
                 val nbProduits = ProductRepository.allProducts.count { p ->
-                    patho.produitsRefs.contains(p.ref)
+                    besoin.produitsRefs.contains(p.ref)
                 }
                 Box(
                     modifier = Modifier
@@ -361,7 +307,7 @@ fun PathologieScreen() {
                         .clip(RoundedCornerShape(16.dp))
                         .background(BlackCard)
                         .border(1.dp, GoldPrimary.copy(0.15f), RoundedCornerShape(16.dp))
-                        .clickable { pathologieSelectionnee = patho }
+                        .clickable { besoinChoisi = besoin }
                         .padding(16.dp)
                 ) {
                     Column {
@@ -371,7 +317,7 @@ fun PathologieScreen() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "${patho.emoji} ${patho.nom}",
+                                "${besoin.emoji} ${besoin.nom}",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = WhitePrimary,
@@ -393,15 +339,8 @@ fun PathologieScreen() {
                                 )
                             }
                         }
-                        if (patho.pathologiesSimilaires.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                patho.pathologiesSimilaires.joinToString(" · "),
-                                fontSize = 10.sp,
-                                color = WhiteFaint,
-                                lineHeight = 15.sp
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(besoin.description, fontSize = 11.sp, color = WhiteSub, lineHeight = 16.sp)
                     }
                 }
             }
