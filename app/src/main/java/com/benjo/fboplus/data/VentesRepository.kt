@@ -93,7 +93,7 @@ object VentesRepository {
             publier()
             importerVentesLocales(context, uid)
         } else {
-            ProfilRepository.oublierProfilAffiche()
+            ProfilRepository.refuserProfilLocal(context)
         }
     }
 

@@ -318,6 +318,7 @@ fun FBONavigation() {
             composable("pin_verification") {
                 PinVerificationScreen(
                     onVerifie = {
+                        tokenStorage.deverrouiller()
                         navController.navigate("catalogue") {
                             popUpTo("pin_verification") { inclusive = true }
                         }

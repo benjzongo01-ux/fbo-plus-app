@@ -1,6 +1,7 @@
 package com.benjo.fboplus.data
 
 import android.content.Context
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -16,6 +17,7 @@ object ProfilRepository {
 
     private const val PREFS_NAME = "fboplus_profil"
     private const val KEY_PROFIL = "profil"
+    private const val KEY_REFUS = "profil_refuse_"
     private val gson = Gson()
     private val db get() = FirebaseFirestore.getInstance()
 
@@ -44,9 +46,17 @@ object ProfilRepository {
         if (local.prenom.isNotBlank()) envoyer(local)
     }
 
-    /** Ce compte a refusé l'import : il repart d'un profil vide. */
-    fun oublierProfilAffiche() {
-        _profil.value = Profil()
+    /** Ce compte a refusé l'import : il repart d'un profil vide, rangé à part. L'ancien reste sur le téléphone. */
+    fun refuserProfilLocal(context: Context) {
+        val id = uid ?: return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_REFUS + id, true).apply()
+        _profil.value = getProfil(context)
+    }
+
+    private fun cleProfil(context: Context): String {
+        val id = FirebaseAuth.getInstance().currentUser?.uid ?: return KEY_PROFIL
+        val refuse = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_REFUS + id, false)
+        return if (refuse) "${KEY_PROFIL}_$id" else KEY_PROFIL
     }
 
     fun arreter() {
@@ -63,7 +73,7 @@ object ProfilRepository {
 
     fun getProfil(context: Context): Profil {
         val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PROFIL, null) ?: return Profil()
+            .getString(cleProfil(context), null) ?: return Profil()
         return try {
             gson.fromJson(json, Profil::class.java)
         } catch (e: Exception) {
@@ -73,7 +83,7 @@ object ProfilRepository {
 
     private fun enregistrerLocal(context: Context, profil: Profil) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_PROFIL, gson.toJson(profil)).apply()
+            .edit().putString(cleProfil(context), gson.toJson(profil)).apply()
     }
 
     /** Firestore met cette écriture en attente si le téléphone est hors ligne. */

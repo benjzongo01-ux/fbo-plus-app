@@ -195,7 +195,8 @@ Mode maintenance (`parametres/maintenance`, réglé par `definirMaintenance`) :
 - **Boutique** : 12 commandes par heure au plus depuis une même adresse IP, par boutique.
 - **Règles** : jetons de notification réservés aux vrais comptes ; fichiers fermés tout de suite à un membre du personnel qui change de pays. Quiz fermés aux visiteurs.
 - **Admin** : déconnexion après une heure sans activité. **Android** : aucune donnée copiée lors du transfert vers un autre téléphone.
-- **Essai sur téléphone (TECNO Spark 10C)** : création, changement et refus du PIN, retraits du livreur, connexion au Siège. Deux défauts corrigés : Google proposait d'enregistrer le code PIN (`JamaisEnregistrer`, à poser près de tout champ de PIN) ; le clavier cachait le bas des feuilles du wallet. FBO+ reste à essayer après son code PIN.
+- **Essai sur téléphone (TECNO Spark 10C)** : création, changement et refus du PIN, retraits du livreur, connexion au Siège. Deux défauts corrigés : Google proposait d'enregistrer le code PIN (`JamaisEnregistrer`, à poser près de tout champ de PIN) ; le clavier cachait le bas des feuilles du wallet.
+- **Essai de FBO+ sur téléphone** : connexion, PIN, retrait, onglets et commande de livraison essayés avec un compte fictif. Corrigé : l'application relancée après une fermeture forcée, ou quittée depuis l'écran du PIN, s'ouvrait sans code (`SecureTokenStorage.shouldLock`) ; un profil local refusé réapparaissait au redémarrage (il reste sur le téléphone, rangé à part) ; un PIN refusé ramène à la première étape.
 - Tests : `firebase/tests/securite.test.ts` et `regles.test.ts` (chaque attaque passait avant sa correction).
 
 ## Deuxième contrôle de sécurité, côté argent (2026-12-22, à la demande de l'utilisateur)

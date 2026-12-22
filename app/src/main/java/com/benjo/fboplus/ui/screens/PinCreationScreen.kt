@@ -34,7 +34,10 @@ fun PinCreationScreen(
     LaunchedEffect(uiState) {
         if (uiState is AuthUiState.Success) onPinCreated()
         if (uiState is AuthUiState.Error) {
+            // Code refusé (trop facile, par exemple) : on en choisit un autre depuis le début.
             currentInput = ""
+            firstPin = ""
+            step = 1
             numeroErreur++
         }
     }

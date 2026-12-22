@@ -36,6 +36,7 @@ class SecureTokenStorage(context: Context) {
 
     fun ouvrirSession() {
         prefs.edit().remove("jwt_token").putBoolean("session_ouverte", true).apply()
+        deverrouille = true
     }
 
     fun sessionOuverte(): Boolean = prefs.getBoolean("session_ouverte", false)
@@ -44,6 +45,7 @@ class SecureTokenStorage(context: Context) {
 
     fun clearAll() {
         prefs.edit().clear().apply()
+        deverrouille = false
     }
 
     // --- PIN (4 chiffres) ---
@@ -98,14 +100,26 @@ class SecureTokenStorage(context: Context) {
 
     // --- Verrouillage automatique ---
 
+    /** Code PIN ou empreinte acceptés. */
+    fun deverrouiller() {
+        deverrouille = true
+    }
+
+    /** Seulement si l'application était déverrouillée : quitter l'écran du code PIN ne donne pas cinq minutes. */
     fun saveLastBackgroundTime() {
+        if (!deverrouille) return
         prefs.edit().putLong("last_background_time", System.currentTimeMillis()).apply()
     }
 
+    /**
+     * Le code PIN est redemandé après cinq minutes en arrière-plan. Sans heure de sortie connue (application
+     * fermée de force, téléphone éteint d'un coup) ou si l'horloge a reculé, il l'est toujours.
+     */
     fun shouldLock(timeoutMs: Long = 5 * 60 * 1000L): Boolean {
         val last = prefs.getLong("last_background_time", 0L)
-        if (last == 0L) return false
-        return System.currentTimeMillis() - last >= timeoutMs
+        val verrouiller = if (last == 0L) !deverrouille else (System.currentTimeMillis() - last) !in 0 until timeoutMs
+        deverrouille = !verrouiller
+        return verrouiller
     }
 
     fun clearLastBackgroundTime() {
@@ -114,5 +128,9 @@ class SecureTokenStorage(context: Context) {
 
     companion object {
         const val ESSAIS_PIN_MAX = 5
+
+        /** Vit avec le processus : une application relancée repart verrouillée. */
+        @Volatile
+        private var deverrouille = false
     }
 }
