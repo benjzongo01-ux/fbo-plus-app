@@ -90,6 +90,7 @@ private fun fcfa(n: Long) = "%,d FCFA".format(Locale.FRANCE, n).replace(' ', '
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WalletScreen(onRetour: (() -> Unit)? = null, demanderPin: Boolean = false) {
+    EcranProtege()
     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
     val db = remember { FirebaseFirestore.getInstance() }
     val fonctions = remember { FirebaseFunctions.getInstance(REGION_FUNCTIONS) }

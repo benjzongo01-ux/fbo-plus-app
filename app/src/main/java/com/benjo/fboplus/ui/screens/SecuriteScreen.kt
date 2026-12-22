@@ -33,6 +33,7 @@ fun SecuriteScreen(
     onRetour: () -> Unit,
     onDeconnexion: () -> Unit,
 ) {
+    EcranProtege()
     val liens = androidx.compose.ui.platform.LocalUriHandler.current
     val context = LocalContext.current
     val activity = context as FragmentActivity

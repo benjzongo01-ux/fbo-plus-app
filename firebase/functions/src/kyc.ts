@@ -2,6 +2,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { exigerRole } from "./commandes.js";
 import { db, exigerSuperAdmin, journaliser, OPTIONS_APPEL } from "./commun.js";
+import { exigerPhoto } from "./fichiers.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
 
@@ -31,6 +32,7 @@ export const soumettreKyc = onAppel("soumettreKyc", OPTIONS_APPEL, async (req) =
   for (const cle of ["pieceRecto", "pieceVerso", "selfie"]) {
     const chemin = texte(d[cle], 300);
     if (!chemin.startsWith(`kyc/${uid}/`)) throw new HttpsError("invalid-argument", "Ajoutez les trois photos demandées.");
+    await exigerPhoto(chemin, "Une photo n'a pas été reçue : ajoutez-la à nouveau.");
     photos[cle] = chemin;
   }
 

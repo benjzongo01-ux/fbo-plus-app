@@ -4,7 +4,30 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function connecte() { return request.auth != null; }
-    function role() { return connecte() ? request.auth.token.get('role', '') : ''; }
+    // Le jeton garde l'ancien rôle jusqu'à une heure : on relit le profil. Compte suspendu, rôle retiré
+    // ou pays changé : plus aucun droit, tout de suite (même vérification dans functions/src/compte.ts).
+    function monProfil() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function compteAJour() {
+      return monProfil().get('statut', '') == 'actif'
+        && monProfil().get('role', '') == request.auth.token.role
+        && (request.auth.token.role in ['fbo', 'super_admin']
+          || monProfil().get('pays', '') == request.auth.token.get('pays', ''));
+    }
+    function role() {
+      return connecte() && request.auth.token.get('role', '') != '' && compteAJour() ? request.auth.token.role : '';
+    }
+    // Textes : absent, vide ou court. Un objet ou un texte énorme casserait l'administration.
+    function texteCourt(d, champ, max) {
+      return d.get(champ, null) == null || (d[champ] is string && d[champ].size() <= max);
+    }
+    function nombreRaisonnable(d, champ) {
+      return d.get(champ, null) == null || (d[champ] is number && d[champ] >= 0 && d[champ] <= 1000000000000);
+    }
+    function positionValide(p) {
+      return p is map && p.keys().hasOnly(['lat', 'lng']) && p.keys().hasAll(['lat', 'lng'])
+        && p.lat is number && p.lat >= -90 && p.lat <= 90
+        && p.lng is number && p.lng >= -180 && p.lng <= 180;
+    }
     function aRole(roles) { return role() in roles; }
     function estAdmin() { return aRole(['admin', 'super_admin']); }
     // Seul le super administrateur règle l'application (catalogue, tarifs, paramètres, comptes).
@@ -44,8 +67,19 @@ service cloud.firestore {
     // L'utilisateur ne change que son nom et son email.
     match /users/{uid} {
       allow read: if moi(uid) || voitPays(resource.data.get('pays', ''));
+      function profilValide() {
+        let d = request.resource.data;
+        return texteCourt(d, 'nom', 120) && texteCourt(d, 'prenom', 120) && texteCourt(d, 'email', 254)
+          && texteCourt(d, 'pays', 60) && texteCourt(d, 'ville', 120) && texteCourt(d, 'gradeDemande', 60)
+          && texteCourt(d, 'indicatifTelephone', 8) && texteCourt(d, 'telephone', 30)
+          && texteCourt(d, 'indicatifWhatsapp', 8) && texteCourt(d, 'whatsapp', 30)
+          && texteCourt(d, 'parrainIdForever', 30)
+          && nombreRaisonnable(d, 'objectifCC') && nombreRaisonnable(d, 'objectifCA');
+      }
       allow update: if moi(uid)
+        && role() != ''
         && !bloqueParMaintenance()
+        && profilValide()
         && champsModifies().hasOnly([
           // Le grade est attribué par l'administration : le distributeur ne fait qu'une demande.
           'nom', 'prenom', 'email', 'pays', 'ville', 'gradeDemande',
@@ -65,13 +99,23 @@ service cloud.firestore {
     match /users/{uid} {
       allow update: if moi(uid) && role() == 'livreur'
         && !bloqueParMaintenance()
-        && champsModifies().hasOnly(['position', 'positionMaj']);
+        && champsModifies().hasOnly(['position', 'positionMaj'])
+        && positionValide(request.resource.data.position)
+        && request.resource.data.get('positionMaj', request.time) is timestamp;
     }
 
     // Vitrine publique du FBO : uniquement ce qu'il choisit d'y montrer.
     match /boutiques/{uid} {
-      allow read: if true;
-      allow write: if moi(uid) && role() == 'fbo' && !bloqueParMaintenance();
+      function vitrineValide() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['nom', 'ville', 'idForever', 'pays', 'whatsapp'])
+          && texteCourt(d, 'nom', 250) && texteCourt(d, 'ville', 120) && texteCourt(d, 'idForever', 30)
+          && texteCourt(d, 'pays', 60) && texteCourt(d, 'whatsapp', 40);
+      }
+      // Une boutique s'ouvre par son lien ; personne ne peut lister tous les distributeurs et leurs numéros.
+      allow get: if true;
+      allow create, update: if moi(uid) && role() == 'fbo' && !bloqueParMaintenance() && vitrineValide();
+      allow delete: if moi(uid) && role() == 'fbo' && !bloqueParMaintenance();
     }
 
     // Le catalogue actif est public pour les boutiques en ligne.
@@ -163,14 +207,17 @@ service cloud.firestore {
       allow update: if role() == 'livreur'
         && !bloqueParMaintenance()
         && resource.data.livreurId == request.auth.uid
-        && champsModifies().hasOnly(['position', 'positionUpdatedAt']);
+        && champsModifies().hasOnly(['position', 'positionUpdatedAt'])
+        && positionValide(request.resource.data.position)
+        && request.resource.data.get('positionUpdatedAt', request.time) is timestamp;
     }
 
     match /notifications/{id} {
       allow read: if connecte() && resource.data.userId == request.auth.uid;
       allow update: if connecte()
         && resource.data.userId == request.auth.uid
-        && champsModifies().hasOnly(['lu']);
+        && champsModifies().hasOnly(['lu'])
+        && request.resource.data.lu is bool;
     }
 
     // Jetons d'appareil : chacun n'enregistre que le sien, seules les fonctions les lisent.
@@ -209,6 +256,7 @@ service cloud.firestore {
         && resource.data.fboId == request.auth.uid
         && !bloqueParMaintenance()
         && champsModifies().hasOnly(['statut', 'traiteeLe'])
+        && request.resource.data.get('traiteeLe', request.time) is timestamp
         && request.resource.data.statut in ['traitee', 'refusee'];
     }
 

@@ -1,6 +1,7 @@
 import { logger } from "firebase-functions";
 import { CallableRequest, CallableOptions, HttpsError, onCall } from "firebase-functions/v2/https";
 import { db } from "./commun.js";
+import { exigerCompteAJour } from "./compte.js";
 import { exigerHorsMaintenance } from "./maintenance.js";
 
 /**
@@ -24,10 +25,15 @@ export const LIMITES: Record<string, Limite> = {
   initialiserProfil: { max: 10, fenetreS: 60 },
   definirPin: { max: 5, fenetreS: 600 },
   verifierPin: { max: 10, fenetreS: 600 },
-  // Code de connexion par email : par adresse, puis par appareil (adresse IP).
-  demanderCodeEmail: { max: 5, fenetreS: 900 },
+  // Code de connexion par email (codeEmail.ts) : par appareil, puis pour un même appareil et une même
+  // adresse, puis par adresse tous appareils confondus (contre la recherche du code), puis au total
+  // pour les adresses sans compte (contre l'épuisement des emails du jour).
   demanderCodeEmailAppareil: { max: 15, fenetreS: 900 },
-  verifierCodeEmail: { max: 10, fenetreS: 900 },
+  demanderCodeEmailRenvoi: { max: 1, fenetreS: 60 },
+  demanderCodeEmailCouple: { max: 3, fenetreS: 900 },
+  demanderCodeEmailCoupleJour: { max: 10, fenetreS: 86400 },
+  demanderCodeEmailAdresse: { max: 40, fenetreS: 86400 },
+  demanderCodeEmailNouveaux: { max: 150, fenetreS: 86400 },
   verifierCodeEmailAppareil: { max: 30, fenetreS: 900 },
   // Commandes du distributeur.
   creerCommande: { max: 10, fenetreS: 60 },
@@ -113,6 +119,7 @@ export function onAppel<T>(
     // Sans connexion, la fonction refuse elle-même l'appel aussitôt : rien à compter.
     if (req.auth) {
       await limiterDebit(req.auth.uid, nom);
+      await exigerCompteAJour(req.auth.uid, req.auth.token, nom);
       await exigerHorsMaintenance(String(req.auth.token.role ?? ""));
     }
     return traiter(req);

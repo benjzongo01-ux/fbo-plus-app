@@ -5,6 +5,7 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 
 export const PROJET = "demo-fbo-plus";
 const REGION = "europe-west1";
@@ -44,6 +45,12 @@ export async function compte(role?: string, profil: Record<string, unknown> = {}
     appeler: async (nom: string, data: unknown = {}) =>
       (await httpsCallable(functions, nom)(data)).data as Record<string, any>,
   };
+}
+
+/** Dépose une vraie petite image à ce chemin, comme le fait l'application avant d'appeler le serveur. */
+export async function photo(chemin: string, contentType = "image/jpeg") {
+  await getStorage().bucket(`${PROJET}.appspot.com`).file(chemin).save(Buffer.from([1, 2, 3]), { contentType, resumable: false });
+  return chemin;
 }
 
 export const codeErreur = (p: Promise<unknown>) =>

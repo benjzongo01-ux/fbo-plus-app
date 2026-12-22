@@ -21,6 +21,25 @@ async function deposer(u: Awaited<ReturnType<typeof compte>>, montant: number) {
   return u.appeler("confirmerDepotSimule", { id, succes: true });
 }
 
+describe("PIN remplacé sans l'ancien", () => {
+  it("retraits bloqués 24 heures, même si le PIN est encore changé ; avec l'ancien PIN, rien ne change", async () => {
+    const u = await fboAvecPin();
+    await deposer(u, 20000);
+    const retirer = (pin: string) =>
+      codeErreur(u.appeler("demanderRetrait", { cleIdempotence: cle(), montant: 5000, operateur: "Orange Money", numero: "70999999", pin }));
+    await u.appeler("definirPin", { pin: "1590", pinActuel: "4827" });
+    expect(await retirer("1590")).toBe("aucune erreur");
+    await u.appeler("definirPin", { pin: "2468" }); // connexion récente, sans l'ancien
+    expect(await retirer("2468")).toBe("functions/failed-precondition");
+    await u.appeler("definirPin", { pin: "1357", pinActuel: "2468" });
+    expect(await retirer("1357")).toBe("functions/failed-precondition");
+    const alertes = await adminDb().collection("notifications").where("userId", "==", u.uid).get();
+    expect(alertes.docs.some((d) => d.data().titre === "Code PIN remplacé")).toBe(true);
+    await adminDb().doc(`userSecrets/${u.uid}`).update({ retraitsBloquesJusqua: new Date(Date.now() - 1000) });
+    expect(await retirer("1357")).toBe("aucune erreur");
+  });
+});
+
 describe("wallet : dépôts", () => {
   it("crédite le wallet seulement quand le paiement est confirmé", async () => {
     const u = await compte("fbo");

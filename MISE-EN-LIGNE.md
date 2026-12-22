@@ -115,6 +115,11 @@ Rien n'est à faire tant que le paiement mobile automatique n'est pas ouvert. À
 
 ## 8. À essayer avant d'inviter du monde
 
+- Au premier envoi des règles Storage, Firebase demande l'autorisation de lire Firestore : **répondre oui**. Sinon, toutes les photos sont refusées.
+- Se connecter à l'admin avec Google et ouvrir une boutique : si une page reste vide, une adresse manque dans `Content-Security-Policy` (`firebase/firebase.json`).
+- Relancer le contrôle « vibe-check » sur l'adresse en ligne : le simulateur local ignore les en-têtes de sécurité du site.
+- Suspendre un compte de test pendant qu'il est ouvert : il doit être bloqué tout de suite.
+
 - Recevoir un code email et se connecter ; se connecter avec Google.
 - Inviter un livreur, valider son identité.
 - Une commande complète, de la création à la livraison, avec un petit paiement réel vérifié dans l'admin.

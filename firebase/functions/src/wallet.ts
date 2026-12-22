@@ -4,7 +4,7 @@ import { db, exigerAdmin, exigerConnexion, exigerMemePays, exigerSuperAdmin, jou
 import { onAppel } from "./limites.js";
 import type { Agregateur } from "./agregateur.js";
 import { creerIntention, exigerAgregateur, exigerDevise, lienDe, nouvelleReference, ouvrirPaiement } from "./paiements.js";
-import { exigerPinValide, OPTIONS_PIN } from "./pin.js";
+import { exigerPinValide, exigerRetraitsOuverts, OPTIONS_PIN } from "./pin.js";
 
 /**
  * FBO+ Wallet : le portefeuille de chaque distributeur et de chaque livreur.
@@ -321,7 +321,10 @@ export const demanderRetrait = onAppel("demanderRetrait", OPTIONS_PIN, async (re
   const ref = db.doc(`retraits/${uid}_${cle}`);
   // Le distributeur confirme chaque retrait avec son code PIN : un téléphone volé et déverrouillé
   // ne suffit pas à vider le wallet.
-  if (req.auth?.token.role === "fbo" && !(await ref.get()).exists) await exigerPinValide(uid, d.pin);
+  if (req.auth?.token.role === "fbo" && !(await ref.get()).exists) {
+    await exigerRetraitsOuverts(uid);
+    await exigerPinValide(uid, d.pin);
+  }
   const depuis = new Date(Date.now() - 24 * 3600 * 1000);
   const numerosConnus = new Set(
     (await db.collection("retraits").where("uid", "==", uid).where("statut", "==", "paye").limit(50).get()).docs.map((r) => r.data().numero),

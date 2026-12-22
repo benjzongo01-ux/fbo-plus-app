@@ -36,5 +36,6 @@ class DeliveryApplication : Application() {
         } else {
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(fournisseurAppCheck())
         }
+        CacheLocal.effacerSiDemande(this)
     }
 }

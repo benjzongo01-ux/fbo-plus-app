@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { filtrePays, LIBELLES_ROLES, useCollection } from "./commun";
 import { auth, surEmulateurs } from "./firebase";
+import { GardeErreur } from "./GardeErreur";
 import Boutique from "./pages/Boutique";
 import Commandes from "./pages/Commandes";
 import Connexion from "./pages/Connexion";
@@ -99,7 +100,7 @@ function Cadre() {
         {surEmulateurs && <div className="bandeau">Environnement de test : émulateurs locaux</div>}
         <Routes>
           {pages.map((p) => (
-            <Route key={p.chemin} path={p.chemin} element={p.page} />
+            <Route key={p.chemin} path={p.chemin} element={<GardeErreur key={p.chemin}>{p.page}</GardeErreur>} />
           ))}
           <Route path="*" element={<Navigate to={pages[0].chemin} replace />} />
         </Routes>
@@ -110,6 +111,7 @@ function Cadre() {
 
 createRoot(document.getElementById("racine")!).render(
   <StrictMode>
+    <GardeErreur>
     <BrowserRouter>
       <Routes>
         <Route path="/boutique/:uid" element={<Boutique />} />
@@ -128,5 +130,6 @@ createRoot(document.getElementById("racine")!).render(
         />
       </Routes>
     </BrowserRouter>
+    </GardeErreur>
   </StrictMode>,
 );

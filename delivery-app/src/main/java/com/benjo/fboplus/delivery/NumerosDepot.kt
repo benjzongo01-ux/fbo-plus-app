@@ -114,11 +114,11 @@ fun ChoixCapture(choisie: Uri?, onChoix: (Uri?) -> Unit) {
 /** Envoie la capture dans le dossier de l'utilisateur et rend son chemin (lu par l'administration). */
 suspend fun envoyerCapture(contexte: android.content.Context, uri: Uri): String {
     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: error("Session expirée")
-    val octets = contexte.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Capture illisible")
-    require(octets.size < 5 * 1024 * 1024) { "Capture trop lourde (5 Mo au plus)." }
+    // Toujours en JPEG : le serveur refuse les autres formats inhabituels. Grande taille, la référence reste lisible.
+    val octets = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { photoCompressee(contexte, uri, 3000) }
     val chemin = "declarations/$uid/capture-${System.currentTimeMillis()}.jpg"
     FirebaseStorage.getInstance().reference.child(chemin)
-        .putBytes(octets, StorageMetadata.Builder().setContentType(contexte.contentResolver.getType(uri) ?: "image/jpeg").build())
+        .putBytes(octets, StorageMetadata.Builder().setContentType("image/jpeg").build())
         .await()
     return chemin
 }

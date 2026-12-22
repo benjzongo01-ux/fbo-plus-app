@@ -75,9 +75,13 @@ class ConnexionViewModel : ViewModel() {
         _connecte.value = true
     }
 
+    /** Numéro secret de la dernière demande : le code reçu ne marche qu'avec lui. */
+    private var demandeCode = ""
+
     fun demanderCode(email: String) = executer {
         val adresse = email.trim().lowercase()
-        fonctions.getHttpsCallable("demanderCodeEmail").call(mapOf("email" to adresse)).await()
+        val r = fonctions.getHttpsCallable("demanderCodeEmail").call(mapOf("email" to adresse)).await().getData() as Map<*, *>
+        demandeCode = r["demande"] as String
         _emailCode.value = adresse
         _numeroEnvoi.value++
     }
@@ -85,7 +89,7 @@ class ConnexionViewModel : ViewModel() {
     fun verifierCode(code: String) {
         val adresse = _emailCode.value ?: return
         executer {
-            val r = fonctions.getHttpsCallable("verifierCodeEmail").call(mapOf("email" to adresse, "code" to code)).await().getData() as Map<*, *>
+            val r = fonctions.getHttpsCallable("verifierCodeEmail").call(mapOf("email" to adresse, "code" to code, "demande" to demandeCode)).await().getData() as Map<*, *>
             auth.signInWithCustomToken(r["jeton"] as String).await()
             _emailCode.value = null
             terminer()
@@ -104,6 +108,7 @@ class ConnexionViewModel : ViewModel() {
     }
 
     fun deconnecter() {
+        CacheLocal.preparerEffacement()
         auth.signOut()
         _connecte.value = false
     }

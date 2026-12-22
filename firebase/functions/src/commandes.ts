@@ -1,4 +1,5 @@
 import { CallableRequest, HttpsError } from "firebase-functions/v2/https";
+import { exigerPhoto } from "./fichiers.js";
 import { onAppel } from "./limites.js";
 import { besoinWallet, preparerMouvementWallet, preparerRepartition } from "./repartition.js";
 import { notifier } from "./notifications.js";
@@ -980,6 +981,9 @@ export const terminerLivraison = onAppel("terminerLivraison", OPTIONS_APPEL, asy
     throw new HttpsError("invalid-argument", "Photo de la remise obligatoire.");
   }
   const signature = signatureSaisie.startsWith(dossier) ? signatureSaisie : null;
+  const attribuee = (await db.doc(`deliveries/${id}`).get()).data();
+  if (attribuee?.livreurId !== uid) throw new HttpsError("permission-denied", "Cette mission ne vous est pas assignée.");
+  if (attribuee.statut === "en_livraison") await exigerPhoto(preuvePhoto, "La photo de la remise n'a pas été reçue : reprenez-la.");
   const refCommande = db.doc(`orders/${id}`);
   const refLivraison = db.doc(`deliveries/${id}`);
 
@@ -992,10 +996,19 @@ export const terminerLivraison = onAppel("terminerLivraison", OPTIONS_APPEL, asy
       throw new HttpsError("failed-precondition", "Cette mission n'est pas en cours.");
     }
     const commande = (await tx.get(refCommande)).data()!;
-    // Payé par mobile money (confirmé, ou déclaré et en vérification) : rien à encaisser en main propre.
-    // Confirmé : l'argent est réparti tout de suite ; en vérification : à la confirmation de l'administration.
-    const payeMobile = ["confirme", "a_verifier"].includes(commande.paiement?.statut);
+    // Payé par mobile money (confirmé, ou déclaré par le livreur lui-même et en vérification) : rien à
+    // encaisser en main propre. Confirmé : l'argent est réparti tout de suite ; en vérification : à la
+    // confirmation de l'administration. Un paiement déclaré par le distributeur ne suffit pas tant qu'il
+    // n'est pas confirmé : le livreur remettrait la marchandise puis devrait l'argent à sa place.
+    const statutPaiement = commande.paiement?.statut;
+    const payeMobile = statutPaiement === "confirme" || (statutPaiement === "a_verifier" && commande.paiement?.declarePar === "livreur");
     if (!payeMobile && montant !== livraison.montantAEncaisser) {
+      if (statutPaiement === "a_verifier") {
+        throw new HttpsError(
+          "failed-precondition",
+          `Le paiement déclaré par le distributeur n'est pas encore vérifié : attendez la confirmation du centre, ou encaissez ${livraison.montantAEncaisser} FCFA en espèces.`,
+        );
+      }
       throw new HttpsError("invalid-argument", `Montant attendu : ${livraison.montantAEncaisser} FCFA.`);
     }
     const repartir = commande.paiement?.statut === "confirme" ? await preparerRepartition(tx, refCommande, uid) : null;

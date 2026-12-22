@@ -22,6 +22,7 @@ fun PinCreationScreen(
     authViewModel: AuthViewModel,
     onPinCreated: () -> Unit
 ) {
+    EcranProtege()
     val uiState by authViewModel.uiState.collectAsState()
 
     var step by remember { mutableStateOf(1) } // 1 = saisie, 2 = confirmation

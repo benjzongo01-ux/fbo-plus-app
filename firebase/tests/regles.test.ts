@@ -6,17 +6,27 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { deleteDoc, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/firestore";
 import { getBytes, ref, uploadBytes } from "firebase/storage";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
 let env: RulesTestEnvironment;
+const image = new Uint8Array([1, 2, 3]);
+const meta = { contentType: "image/png" };
 
 // Le personnel travaille au Burkina Faso sauf indication contraire.
 const db = (uid: string, role?: string, pays = "Burkina Faso") =>
   env.authenticatedContext(uid, role ? { role, pays } : {}).firestore();
 const stockage = (uid: string, role?: string, pays = "Burkina Faso") =>
   env.authenticatedContext(uid, role ? { role, pays } : {}).storage();
+
+const CI = "Côte d'Ivoire";
+const IDENTITES: [string, string, string?][] = [
+  ["a", "admin"], ["abf", "admin"], ["aci", "admin", CI], ["ci", "operateur", CI], ["op-ci", "operateur", CI],
+  ["cor1", "correspondant"], ["cor2", "correspondant", CI], ["f", "fbo"], ["fbo2", "fbo"], ["g", "gestionnaire_stock"],
+  ["l1", "livreur"], ["liv", "livreur"], ["liv1", "livreur"], ["liv2", "livreur"], ["o", "operateur"],
+  ["op", "operateur"], ["op-bf", "operateur"], ["sa", "super_admin"],
+];
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({
@@ -33,6 +43,10 @@ beforeEach(async () => {
   await env.clearStorage();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const d = ctx.firestore();
+    // Les règles relisent le profil : chaque identité utilisée dans ce fichier a le sien.
+    for (const [uid, role, pays = "Burkina Faso"] of IDENTITES) {
+      await setDoc(doc(d, `users/${uid}`), { role, statut: "actif", pays });
+    }
     await setDoc(doc(d, "users/fbo1"), { nom: "Awa", role: "fbo", statut: "actif", pays: "Burkina Faso" });
     await setDoc(doc(d, "products/p1"), { nom: "Aloe Vera", prix: 15000, actif: true });
     await setDoc(doc(d, "stock/w1_p1"), { disponible: 10, pays: "Burkina Faso" });
@@ -374,8 +388,6 @@ describe("notifications et journal", () => {
 });
 
 describe("Cloud Storage", () => {
-  const image = new Uint8Array([1, 2, 3]);
-  const meta = { contentType: "image/png" };
 
   it("le chemin non prévu est refusé", async () => {
     await assertFails(uploadBytes(ref(stockage("sa", "super_admin"), "divers/a.png"), image, meta));
@@ -409,6 +421,59 @@ describe("Cloud Storage", () => {
     await assertFails(
       uploadBytes(ref(stockage("sa", "super_admin"), "products/a.txt"), image, { contentType: "text/plain" }),
     );
+  });
+});
+
+describe("compte suspendu, rôle retiré, données mal formées", () => {
+  const changer = (chemin: string, donnees: Record<string, unknown>) =>
+    env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), chemin), donnees, { merge: true }));
+
+  it("un compte suspendu, rétrogradé ou déplacé perd ses droits tout de suite", async () => {
+    await assertSucceeds(getDoc(doc(db("op", "operateur"), "orders/o1")));
+    await changer("users/op", { statut: "suspendu" });
+    await assertFails(getDoc(doc(db("op", "operateur"), "orders/o1")));
+    await changer("users/a", { role: "fbo" });
+    await assertFails(getDoc(doc(db("a", "admin"), "orders/o1")));
+    await changer("users/o", { pays: CI });
+    await assertFails(getDoc(doc(db("o", "operateur"), "orders/o1")));
+    await changer("users/fbo1", { statut: "suspendu" });
+    await assertFails(updateDoc(doc(db("fbo1", "fbo"), "users/fbo1"), { nom: "X" }));
+    await changer("users/sa", { statut: "suspendu" });
+    await assertFails(uploadBytes(ref(stockage("sa", "super_admin"), "products/a.png"), image, meta));
+  });
+
+  it("le profil, la position et la boutique refusent objets et textes énormes", async () => {
+    const moi = doc(db("fbo1", "fbo"), "users/fbo1");
+    await assertFails(updateDoc(moi, { gradeDemande: { a: 1 } }));
+    await assertFails(updateDoc(moi, { ville: "x".repeat(5000) }));
+    await assertFails(updateDoc(moi, { objectifCA: "beaucoup" }));
+    await assertSucceeds(updateDoc(moi, { objectifCA: 500000, objectifCC: 2.5, telephone: "70000000" }));
+    const livreur = doc(db("liv1", "livreur"), "users/liv1");
+    await assertFails(updateDoc(livreur, { position: { lat: { x: 1 }, lng: "y" } }));
+    await assertFails(updateDoc(livreur, { position: { lat: 400, lng: 1 } }));
+    await assertSucceeds(updateDoc(livreur, { position: { lat: 12.3, lng: -1.5 } }));
+    const boutique = doc(db("fbo1", "fbo"), "boutiques/fbo1");
+    await assertFails(setDoc(boutique, { nom: "x".repeat(500000) }));
+    await assertFails(setDoc(boutique, { nom: "Awa", autre: 1 }));
+    await assertSucceeds(setDoc(boutique, { nom: "Awa", ville: "Ouaga", idForever: "226000", pays: "Burkina Faso", whatsapp: "+22670000000" }));
+  });
+
+  it("personne ne peut lister les boutiques et leurs numéros", async () => {
+    await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), "boutiques")));
+    await assertFails(getDocs(collection(db("fbo2", "fbo"), "boutiques")));
+  });
+
+  it("captures et preuves de livraison restent dans leur pays ; pas de SVG", async () => {
+    await assertSucceeds(uploadBytes(ref(stockage("fbo1", "fbo"), "declarations/fbo1/c.png"), image, meta));
+    await assertSucceeds(uploadBytes(ref(stockage("liv1", "livreur"), "deliveries/d1/liv1/p.png"), image, meta));
+    await changer("capturesDeclarees/fbo1_c.png", { pays: "Burkina Faso" });
+    await changer("deliveries/d1", { pays: "Burkina Faso" });
+    await assertSucceeds(getBytes(ref(stockage("a", "admin"), "declarations/fbo1/c.png")));
+    await assertFails(getBytes(ref(stockage("aci", "admin", CI), "declarations/fbo1/c.png")));
+    await assertSucceeds(getBytes(ref(stockage("op", "operateur"), "deliveries/d1/liv1/p.png")));
+    await assertFails(getBytes(ref(stockage("op-ci", "operateur", CI), "deliveries/d1/liv1/p.png")));
+    await assertSucceeds(getBytes(ref(stockage("sa", "super_admin", ""), "deliveries/d1/liv1/p.png")));
+    await assertFails(uploadBytes(ref(stockage("fbo1", "fbo"), "declarations/fbo1/s.svg"), image, { contentType: "image/svg+xml" }));
   });
 });
 

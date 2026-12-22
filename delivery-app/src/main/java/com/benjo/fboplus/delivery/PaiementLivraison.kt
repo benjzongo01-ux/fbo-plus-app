@@ -48,6 +48,7 @@ fun EncaissementClient(id: String, montant: Int, onEtat: (Boolean, Boolean) -> U
     var mode by remember { mutableStateOf("mobile") }
     var pays by remember { mutableStateOf("Burkina Faso") }
     var statut by remember { mutableStateOf<String?>(null) }
+    var declarePar by remember { mutableStateOf("") }
     var motifRefus by remember { mutableStateOf("") }
     var referenceDeclaree by remember { mutableStateOf("") }
     var reference by remember { mutableStateOf("") }
@@ -66,14 +67,19 @@ fun EncaissementClient(id: String, montant: Int, onEtat: (Boolean, Boolean) -> U
             db.document("orders/$id").addSnapshotListener { d, _ ->
                 val p = d?.get("paiement") as? Map<*, *>
                 statut = p?.get("statut") as? String
+                declarePar = p?.get("declarePar") as? String ?: ""
                 referenceDeclaree = p?.get("reference") as? String ?: ""
                 motifRefus = p?.get("motif") as? String ?: ""
             }
         )
         onDispose { ecoutes.forEach { it.remove() } }
     }
-    val payeMobile = statut == "confirme" || statut == "a_verifier"
-    LaunchedEffect(payeMobile, especes, mode) { onEtat(payeMobile, mode == "especes" && especes) }
+    // Déclaré par le distributeur et pas encore vérifié : rien ne prouve que le client a payé.
+    val attenteDistributeur = statut == "a_verifier" && declarePar != "livreur"
+    val payeMobile = statut == "confirme" || (statut == "a_verifier" && !attenteDistributeur)
+    LaunchedEffect(payeMobile, especes, mode, attenteDistributeur) {
+        onEtat(payeMobile, (mode == "especes" || attenteDistributeur) && especes)
+    }
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Carte).padding(14.dp),
@@ -96,6 +102,15 @@ fun EncaissementClient(id: String, montant: Int, onEtat: (Boolean, Boolean) -> U
                 )
             }
             if (statut == "a_verifier") Text("Vous pouvez terminer la livraison : le centre vérifie la réception.", color = TexteDoux, fontSize = 12.sp)
+            return@Column
+        }
+        if (attenteDistributeur) {
+            Text(
+                "Le distributeur a déclaré un paiement (réf. $referenceDeclaree), pas encore vérifié. " +
+                    "Ne remettez pas la commande sans argent : attendez la confirmation du centre, ou encaissez en espèces.",
+                color = Rouge, fontSize = 13.sp
+            )
+            CaseEspeces(montant, especes) { especes = it }
             return@Column
         }
         if (statut == "refuse") {
@@ -143,14 +158,19 @@ fun EncaissementClient(id: String, montant: Int, onEtat: (Boolean, Boolean) -> U
                 }
             }
         } else {
-            Row(Modifier.fillMaxWidth().clickable { especes = !especes }, verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = especes, onCheckedChange = { especes = it }, colors = CheckboxDefaults.colors(checkedColor = Or, checkmarkColor = Fond))
-                Text("J'ai encaissé ${montantFcfa(montant)} en espèces", color = Texte, fontSize = 15.sp)
-            }
-            Text("Remettez cet argent au centre : vos gains sont versés quand le centre confirme la remise.", color = TexteDoux, fontSize = 12.sp)
+            CaseEspeces(montant, especes) { especes = it }
         }
         erreur?.let { Text(it, color = Rouge, fontSize = 13.sp) }
     }
+}
+
+@Composable
+private fun CaseEspeces(montant: Int, cochee: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!cochee) }, verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = cochee, onCheckedChange = onChange, colors = CheckboxDefaults.colors(checkedColor = Or, checkmarkColor = Fond))
+        Text("J'ai encaissé ${montantFcfa(montant)} en espèces", color = Texte, fontSize = 15.sp)
+    }
+    Text("Remettez cet argent au centre : vos gains sont versés quand le centre confirme la remise.", color = TexteDoux, fontSize = 12.sp)
 }
 
 @Composable
