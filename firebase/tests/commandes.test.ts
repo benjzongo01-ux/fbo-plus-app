@@ -564,6 +564,10 @@ describe("expédition vers une autre ville", () => {
       "functions/permission-denied",
     );
 
+    // Rien ne part avant que l'administration ait confirmé avoir reçu l'argent.
+    expect(await codeErreur(operateur.appeler("expedierCommande", { id, compagnie: "TSR" }))).toBe("functions/failed-precondition");
+    const { id: declaration } = await u.appeler("declarerPaiement", { type: "commande", id, operateur: "Orange Money", reference: `EXP${Date.now()}` });
+    await (await compte("admin")).appeler("deciderDeclaration", { id: declaration, accepter: true });
     await operateur.appeler("expedierCommande", { id, compagnie: "TSR", numeroColis: "B-1234" });
     expect(await commande(id)).toMatchObject({
       statut: "expediee",
@@ -1047,10 +1051,10 @@ describe("validation au siège", () => {
     expect(lot?.data().commandes.sort()).toEqual([premiere, seconde].sort());
     expect((await reserve.get()).data()).toMatchObject({ montant: 0, lignes: [] });
 
-    await operateur.appeler("validerLotSiege", { id: lot!.id, reference: "RECU-001" });
+    await operateur.appeler("validerLotSiege", { id: lot!.id, reference: "RECU-001", montantFacture: 22880 });
     expect((await lot!.ref.get()).data()).toMatchObject({ statut: "valide", reference: "RECU-001" });
     expect((await commande(premiere)).valideeAuSiege).toBe(true);
-    expect(await codeErreur(operateur.appeler("validerLotSiege", { id: lot!.id }))).toBe("functions/failed-precondition");
+    expect(await codeErreur(operateur.appeler("validerLotSiege", { id: lot!.id, reference: "RECU-001", montantFacture: 22880 }))).toBe("functions/failed-precondition");
   });
 
   it("le centre d'appel peut envoyer une réserve avant le minimum ; un autre pays non", async () => {

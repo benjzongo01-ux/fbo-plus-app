@@ -71,6 +71,7 @@ export const LIMITES: Record<string, Limite> = {
   deposerLotsAuSiege: { max: 30, fenetreS: 60 },
   validerLotSiege: { max: 120, fenetreS: 60 },
   deciderDeclaration: { max: 120, fenetreS: 60 },
+  confirmerRemboursement: { max: 60, fenetreS: 60 },
 };
 
 interface Compteur {

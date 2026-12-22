@@ -126,11 +126,13 @@ describe("paiement d'une commande à la livraison", () => {
     const { id: declaration } = await u.appeler("declarerPaiement", { type: "commande", id, operateur: "Wave", reference: ref() });
     // Remettre la marchandise sans argent : refusé tant que l'administration n'a pas confirmé.
     expect(await codeErreur(terminer(livreur, id, 0))).toBe("functions/failed-precondition");
-    // Encaisser en espèces reste possible ; le paiement déclaré ne peut plus être confirmé en plus.
+    // Encaisser en espèces reste possible ; si le paiement déclaré est aussi arrivé, il est à rendre au client.
     await terminer(livreur, id, 45500);
     expect(await livraison(id)).toMatchObject({ encaissement: "especes", montantEncaisse: 45500, especesRemises: false });
-    expect(await codeErreur(admin.appeler("deciderDeclaration", { id: declaration, accepter: true }))).toBe("functions/failed-precondition");
-    await admin.appeler("deciderDeclaration", { id: declaration, accepter: false, motif: "Introuvable" });
+    await admin.appeler("deciderDeclaration", { id: declaration, accepter: true });
+    const fiches = await adminDb().collection("remboursements").where("commandeId", "==", id).get();
+    expect(fiches.docs.map((f) => f.data())).toMatchObject([{ montant: 45500, statut: "a_rembourser" }]);
+    expect((await commande(id)).repartition).toBeUndefined();
     await operateur.appeler("confirmerRemiseEspeces", { id });
     expect((await wallet(u.uid)).solde).toBe(21120);
   });

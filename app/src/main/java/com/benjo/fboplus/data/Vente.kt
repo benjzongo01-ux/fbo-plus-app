@@ -63,7 +63,13 @@ data class Commande(
     val demandeStatut: String = "",
     val demandeReponse: String = "",
     // Argent pris sur le wallet : validation entière ou complément d'un prix trop bas.
-    val prisSurWallet: Int = 0
+    val prisSurWallet: Int = 0,
+    // Paiement mobile du client : a_verifier, confirme ou refuse (avec son motif).
+    val paiementStatut: String = "",
+    val paiementMotif: String = "",
+    val fraisAFixer: Boolean = false,
+    // Argent rendu au client : a_rembourser puis rembourse.
+    val remboursementStatut: String = ""
 ) {
     // CA = prix public total (somme des lignes au prix public)
     val caTotal: Int get() = lignes.sumOf { it.montantTotal }

@@ -3,6 +3,7 @@ import { exigerPhoto } from "./fichiers.js";
 import { onAppel } from "./limites.js";
 import { besoinWallet, preparerMouvementWallet, preparerRepartition } from "./repartition.js";
 import { notifier } from "./notifications.js";
+import { inscrireRemboursement, payeParClient } from "./remboursements.js";
 import { DocumentReference, FieldValue, Timestamp, Transaction } from "firebase-admin/firestore";
 import { db, estPays, exigerConnexion, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 
@@ -530,6 +531,7 @@ async function executerModification(
   d: Record<string, unknown>,
 ) {
   exigerPasValideeAuSiege(commande);
+  exigerEtape(commande, STATUTS_MODIFIABLES);
   exigerTotalNonVerrouille(commande);
   const lignes = await lignesAuPrixOfficiel(tx, demandes);
   const montants = calculerMontants(
@@ -599,7 +601,7 @@ export const modifierCommande = onAppel("modifierCommande", OPTIONS_APPEL, async
 
     // Validation payée par le wallet : le distributeur demande, l'administration décide.
     if (estProprietaire && commande.mode === "validation") {
-      if (!["nouvelle", "confirmee", "en_preparation", "prete"].includes(commande.statut)) {
+      if (!STATUTS_MODIFIABLES.includes(commande.statut)) {
         throw new HttpsError("failed-precondition", "Cette validation ne peut plus être modifiée.");
       }
       tx.update(ref, {
@@ -709,6 +711,27 @@ function exigerPasValideeAuSiege(c: FirebaseFirestore.DocumentData) {
   }
 }
 
+/** Étapes où le produit est encore dans l'entrepôt : après, ou une fois annulée, plus rien ne se rend. */
+const STATUTS_MODIFIABLES = ["nouvelle", "confirmee", "en_preparation", "prete"];
+const STATUTS_ANNULABLES_CENTRE = [...STATUTS_MODIFIABLES, "assignee"];
+
+/**
+ * Vérifiée ici, au moment où l'argent bouge, et pas seulement par l'appelant : une demande peut être
+ * acceptée longtemps après, quand la commande est déjà annulée (remboursée) ou sortie de l'entrepôt.
+ */
+function exigerEtape(c: FirebaseFirestore.DocumentData, etapes: string[]) {
+  if (!etapes.includes(c.statut) || c.rembourse) {
+    throw new HttpsError("failed-precondition", "Cette commande est déjà annulée ou terminée : elle ne peut plus changer.");
+  }
+}
+
+/** Une demande du distributeur attend une réponse : la commande ne se termine pas avant. */
+function exigerSansDemande(c: FirebaseFirestore.DocumentData) {
+  if (c.demande?.statut === "en_attente") {
+    throw new HttpsError("failed-precondition", "Le distributeur a fait une demande sur cette commande : acceptez-la ou refusez-la d'abord.");
+  }
+}
+
 /**
  * Paiement mobile money déclaré ou confirmé : le montant payé est figé, le total ne bouge plus.
  * Sinon on pourrait déclarer X puis monter le prix, et la répartition créditerait de l'argent jamais reçu.
@@ -733,8 +756,9 @@ async function libererStock(tx: Transaction, commande: FirebaseFirestore.Documen
 /** Annule dans la transaction : stock libéré, argent pris sur le wallet rendu. Lectures puis écritures. */
 async function executerAnnulation(tx: Transaction, ref: DocumentReference, commande: FirebaseFirestore.DocumentData, uid: string, motif: string) {
   exigerPasValideeAuSiege(commande);
+  exigerEtape(commande, STATUTS_ANNULABLES_CENTRE);
   const liberer = await libererStock(tx, commande);
-  const pris = commande.rembourse ? 0 : prisSurWallet(commande);
+  const pris = prisSurWallet(commande);
   const rendre = pris > 0
     ? await preparerMouvementWallet(tx, String(commande.fboId), pris, 0, {
         type: "remboursement",
@@ -752,15 +776,18 @@ async function executerAnnulation(tx: Transaction, ref: DocumentReference, comma
     statut: "annulee",
     motifAnnulation: motif,
     ...(pris > 0 ? { rembourse: true } : {}),
+    // Plus rien à décider : une demande restée ouverte ne peut plus être acceptée après coup.
+    ...(commande.demande?.statut === "en_attente"
+      ? { "demande.statut": "refusee", "demande.reponse": "La commande a été annulée.", "demande.decidePar": uid }
+      : {}),
     historiqueStatuts: FieldValue.arrayUnion(etapeHistorique("annulee", uid)),
     updatedAt: FieldValue.serverTimestamp(),
   });
+  if (payeParClient(commande)) inscrireRemboursement(tx, ref.id, commande, commande.paiement, "Commande annulée");
   if (commande.statut === "assignee") {
     tx.update(db.doc(`deliveries/${ref.id}`), { statut: "annulee", updatedAt: FieldValue.serverTimestamp() });
   }
 }
-
-const STATUTS_ANNULABLES_CENTRE = ["nouvelle", "confirmee", "en_preparation", "prete", "assignee"];
 
 export const annulerCommande = onAppel("annulerCommande", OPTIONS_APPEL, async (req) => {
   const uid = exigerConnexion(req);
@@ -1073,7 +1100,17 @@ export const signalerRetour = onAppel("signalerRetour", OPTIONS_APPEL, async (re
     }
     const commande = (await tx.get(refCommande)).data()!;
     const liberer = await libererStock(tx, commande);
+    // Rien n'a été vendu : le complément pris sur le wallet du distributeur lui revient.
+    const pris = commande.rembourse ? 0 : prisSurWallet(commande);
+    const rendre = await preparerMouvementWallet(tx, String(commande.fboId), pris, 0, {
+      type: "remboursement",
+      libelle: `Commande retournée, ${commande.titre ?? ""} : montant rendu`.trim(),
+      reference: id,
+      manque: () => "",
+    }, uid);
     liberer(uid, id);
+    rendre();
+    comptesWallet(tx, commande.pays, commande.mode, pris, 0, 0, -1);
     tx.update(refLivraison, {
       statut: "retournee",
       motifRetour: motif,
@@ -1082,9 +1119,11 @@ export const signalerRetour = onAppel("signalerRetour", OPTIONS_APPEL, async (re
     tx.update(refCommande, {
       statut: "retournee",
       motifRetour: motif,
+      ...(pris > 0 ? { rembourse: true } : {}),
       historiqueStatuts: FieldValue.arrayUnion(etapeHistorique("retournee", uid)),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    if (payeParClient(commande)) inscrireRemboursement(tx, id, commande, commande.paiement, `Commande retournée : ${motif}`);
   });
 
   await journaliser("livraison_retournee", uid, id, { motif });
@@ -1169,7 +1208,18 @@ export const expedierCommande = onAppel("expedierCommande", OPTIONS_APPEL, async
     }
     const compagnie = texte(d.compagnie, 80) || String(commande.expedition?.compagnie ?? "");
     if (!compagnie) throw new HttpsError("invalid-argument", "Indiquez la compagnie qui transporte le colis.");
+    // Aucun livreur n'encaisse à l'arrivée : l'argent doit être reçu et vérifié avant le départ du colis.
+    if (Number(commande.total) > 0 && !payeParClient(commande)) {
+      throw new HttpsError(
+        "failed-precondition",
+        commande.paiement?.statut === "a_verifier"
+          ? "Le paiement déclaré n'est pas encore vérifié : confirmez-le avant d'expédier."
+          : `Expédition pas encore payée : le distributeur doit déclarer le paiement de ${commande.total} FCFA avant l'envoi.`,
+      );
+    }
 
+    // Lectures de la répartition d'abord, puis toutes les écritures.
+    const repartir = await preparerRepartition(tx, ref, uid);
     await sortirStock(tx, commande, id, uid);
     tx.update(ref, {
       statut: "expediee",
@@ -1178,6 +1228,7 @@ export const expedierCommande = onAppel("expedierCommande", OPTIONS_APPEL, async
       historiqueStatuts: FieldValue.arrayUnion(etapeHistorique("expediee", uid)),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    repartir?.();
   });
 
   await journaliser("commande_expediee", uid, id, { numeroColis });
@@ -1199,6 +1250,7 @@ export const validerSurId = onAppel("validerSurId", OPTIONS_APPEL, async (req) =
     if (commande.statut !== "prete") {
       throw new HttpsError("failed-precondition", "La commande doit d'abord être prête.");
     }
+    exigerSansDemande(commande);
 
     await sortirStock(tx, commande, id, uid);
     tx.update(ref, {

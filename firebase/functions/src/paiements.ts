@@ -5,6 +5,7 @@ import { HttpsError, onRequest } from "firebase-functions/v2/https";
 import { AGREGATEUR, deviseDe, ecarts, lienSur, type Agregateur } from "./agregateur.js";
 import { db, exigerConnexion, journaliser, MAX_INSTANCES, OPTIONS_APPEL } from "./commun.js";
 import { onAppel } from "./limites.js";
+import { inscrireRemboursement } from "./remboursements.js";
 import { identiteDe, lireWallet, mouvementSysteme } from "./wallet.js";
 
 /**
@@ -163,10 +164,15 @@ async function reglerLivraison(tx: Transaction, i: Intention & { reference: stri
   const refCommande = db.doc(`orders/${i.cibleId}`);
   const [paiement, livraison, commande] = (await tx.getAll(cibleDe(i), db.doc(`deliveries/${i.cibleId}`), refCommande)).map((s) => s.data());
   if (!paiement || !livraison || !commande) return "commande introuvable";
-  if (paiement.statut === "confirme" || commande.paiement?.statut === "confirme") return "commande déjà payée";
   // Espèces encaissées, retour, annulation ou montant modifié entre-temps : une personne doit trancher.
-  if (livraison.statut !== "en_livraison") return "livraison plus en cours";
-  if (Number(livraison.montantAEncaisser) !== i.montant) return "montant de la commande modifié";
+  // Montant et devise sont exacts, l'argent est donc bien arrivé : il est à rendre au client.
+  const enTrop = (motif: string) => {
+    inscrireRemboursement(tx, i.cibleId, commande, { montant: i.montant, operateur: paiement.operateur, reference: i.reference }, motif);
+    return motif;
+  };
+  if (paiement.statut === "confirme" || commande.paiement?.statut === "confirme") return enTrop("commande déjà payée");
+  if (livraison.statut !== "en_livraison") return enTrop("livraison plus en cours");
+  if (Number(livraison.montantAEncaisser) !== i.montant) return enTrop("montant de la commande modifié");
   tx.update(cibleDe(i), { statut: "confirme", reference: i.reference, termineLe: FieldValue.serverTimestamp() });
   tx.update(refCommande, {
     paiement: { mode: "mobile_money", statut: "confirme", montant: i.montant, operateur: paiement.operateur, reference: i.reference },

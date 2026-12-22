@@ -4,7 +4,7 @@
 
 ## Reprendre ici
 
-Dernière mise à jour : 2026-11-07. Tout le travail est sur `main`, à jour sur GitHub.
+Dernière mise à jour : 2026-12-22. Tout le travail est sur `main`, à jour sur GitHub.
 
 Situation : les phases 1 à 5 sont terminées, ainsi que le nouveau parcours de commande (pays, pour moi ou un filleul, livraison, validation ou expédition). L'expédition a été testée de bout en bout sur téléphone le 2026-11-07. Le parcours complet (commande dans FBO+, traitement dans l'Admin, livraison dans Delivery) fonctionne sur téléphone avec les émulateurs. Rien n'est déployé.
 
@@ -176,7 +176,7 @@ Mode maintenance (`parametres/maintenance`, réglé par `definirMaintenance`) :
 ## Corrections de sécurité (2026-12-22, à la demande de l'utilisateur)
 
 - **Droits à jour** : `onAppel` (`compte.ts`), `firestore.rules` et `storage.rules` relisent `users/{uid}`. Compte suspendu, rôle retiré ou pays changé : plus aucun droit tout de suite. Conséquence : tout compte de test doit avoir un profil avec `role`, `statut: "actif"` et `pays`.
-- **Paiement déclaré par le distributeur** : ne dispense plus le livreur d'encaisser tant que l'administration n'a pas confirmé (`paiement.declarePar`). Payé en espèces entre-temps : la déclaration ne peut plus être confirmée.
+- **Paiement déclaré par le distributeur** : ne dispense plus le livreur d'encaisser tant que l'administration n'a pas confirmé (`paiement.declarePar`). Payé en espèces entre-temps : si le paiement déclaré est aussi arrivé, il est inscrit à rembourser au client.
 - **PIN** remplacé sans l'ancien : retraits bloqués 24 heures (`retraitsBloquesJusqua`) et notification.
 - **Codes email** : chaque demande a son code et un numéro secret `demande`, à renvoyer avec le code. Un tiers ne bloque plus une adresse avec un seul appareil. L'adresse IP est la dernière de `X-Forwarded-For` (à confirmer en ligne).
 - **Fichiers** : photos et captures vérifiées par le serveur (`fichiers.ts`), pas de SVG, captures et preuves limitées au pays (`capturesDeclarees`).
@@ -184,6 +184,16 @@ Mode maintenance (`parametres/maintenance`, réglé par `definirMaintenance`) :
 - **Site** : en-têtes de sécurité dans `firebase.json` ; `GardeErreur` évite une administration blanche. Une nouvelle adresse externe appelée par le site doit être ajoutée à `connect-src`.
 - **Android** : sauvegarde Google coupée pour FBO+, écrans PIN, wallet et identité protégés des captures (versions publiées), copie hors ligne effacée au démarrage qui suit une déconnexion.
 - **Limites acceptées** : pas de PIN pour le retrait d'un livreur (nouveau numéro signalé à l'administration) ; un attaquant avec beaucoup d'adresses IP peut encore saturer les codes d'une adresse email (Google reste possible).
+
+## Argent des commandes annulées, retournées ou expédiées (2026-12-22, à la demande de l'utilisateur)
+
+- **Demandes du distributeur** : l'état de la commande est revérifié au moment où l'argent bouge (`exigerEtape`). Annuler ferme la demande en attente ; une validation ne part pas au siège tant qu'une demande attend.
+- **Expédition** : le colis ne part qu'une fois le paiement confirmé, puis l'argent est réparti. Le distributeur paie depuis le suivi de la commande (« Payer … FCFA »), dès que les frais sont fixés.
+- **Client à rembourser** : commande annulée, retournée ou payée deux fois. Fiche `remboursements` écrite par le serveur, visible dans Admin > Wallet > À rembourser. L'administration renvoie l'argent depuis le compte marchand, puis note la référence (`confirmerRemboursement`, une seule fois, journalisé). FBO+ n'envoie rien tout seul.
+- **Retour** : le complément pris sur le wallet du distributeur lui revient en entier.
+- **Références** : comparées sans ponctuation. Paiement reçu en plus des espèces : « Reçu » l'inscrit à rembourser et la référence reste prise. Déclaration corrigée après un refus : le livreur ne doit plus rien.
+- **Lot validé au siège avant la remise des espèces** : la part de facture (`factureSiege`) attend dans la commande et remplace l'estimation à la répartition. Le montant de la facture est obligatoire.
+- Tests : `firebase/tests/argent.test.ts`, avec un contrôle de caisse (chaque franc encaissé se retrouve dans un wallet ou un compte). Sur un ordinateur chargé, `firebase emulators:exec --inspect-functions …` prend bien moins de mémoire, mais traite les appels un par un : repasser ensuite les tests simultanés sans cette option.
 
 ## Protection des paiements par agrégateur (2026-12-22, à la demande de l'utilisateur)
 
@@ -285,6 +295,7 @@ Défauts trouvés par ce test et corrigés :
 2. FBO+ Delivery : signalement d'un retour, itinéraire, appel client.
 3. Biométrie, saisie du PIN après verrouillage automatique, changement de PIN.
 4. Lien entre deux téléphones : le test a été fait sur un seul appareil.
+5. FBO+ : payer une expédition depuis le suivi de la commande, puis la voir passer à « Paiement reçu ».
 
 ## Pour le lancement
 

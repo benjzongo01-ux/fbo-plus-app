@@ -9,6 +9,13 @@ const A_TRAITER = ["nouvelle", "confirmee", "en_preparation", "prete"];
 const MODES: Record<string, string> = { livraison: "Livraison", validation: "Validation", expedition: "Expédition" };
 const ADMIN = ["admin", "super_admin"];
 
+/** État du paiement mobile du client, déclaré sur un numéro de dépôt. */
+const PAIEMENTS: Record<string, string> = {
+  a_verifier: "Paiement déclaré, à vérifier dans Wallet",
+  confirme: "Paiement reçu et vérifié",
+  refuse: "Paiement refusé",
+};
+
 const ETAPE_SUIVANTE: Record<string, { libelle: string; roles: string[] }> = {
   nouvelle: { libelle: "Confirmer", roles: ["operateur", ...ADMIN] },
   confirmee: { libelle: "Commencer la préparation", roles: ["gestionnaire_stock", ...ADMIN] },
@@ -179,6 +186,9 @@ function DetailCommande({ commande }: { commande: Doc }) {
   const modifiable = centreAppel && ["nouvelle", "confirmee"].includes(commande.statut);
   const annulable = centreAppel && ["nouvelle", "confirmee", "en_preparation", "prete", "assignee"].includes(commande.statut);
   const etape = ETAPE_SUIVANTE[commande.statut];
+  // Une demande ne se décide que si la commande peut encore changer (le serveur le vérifie aussi).
+  const demandeOuverte = commande.demande?.statut === "en_attente" && ["nouvelle", "confirmee", "en_preparation", "prete"].includes(commande.statut);
+  const paye = commande.paiement?.mode === "mobile_money" && commande.paiement.statut === "confirme";
   const change = commande.lignes.some((l: Doc) => quantites[l.produitId] !== l.quantite);
 
   const enregistrer = () =>
@@ -262,6 +272,19 @@ function DetailCommande({ commande }: { commande: Doc }) {
         {validation && commande.prixValidation > 0 && <>Prix de validation : {fcfa(commande.prixValidation)}<br /></>}
         <strong>{validation ? "Total" : "À encaisser"} : {fcfa(commande.total)}</strong>
       </p>
+      {commande.paiement?.mode === "mobile_money" && (
+        <p className={paye ? "discret" : "alerte"}>
+          {PAIEMENTS[commande.paiement.statut] ?? commande.paiement.statut} : {fcfa(commande.paiement.montant)} · {commande.paiement.operateur} · réf. {commande.paiement.reference}
+        </p>
+      )}
+      {expedition && !commande.paiement && !["annulee", "retournee"].includes(commande.statut) && (
+        <p className="alerte">Pas encore payée : le distributeur doit déclarer le paiement avant l'envoi.</p>
+      )}
+      {commande.remboursement && (
+        <p className={commande.remboursement.statut === "rembourse" ? "discret" : "alerte"}>
+          {commande.remboursement.statut === "rembourse" ? "Client remboursé" : "Client à rembourser (voir Wallet)"} : {fcfa(commande.remboursement.montant)}
+        </p>
+      )}
       {commande.repartition && (
         <div className="encadre">
           <div className="discret">Répartition automatique{commande.paiement?.mode === "mobile_money" ? " · payé par mobile money" : " · espèces remises"}</div>
@@ -277,7 +300,7 @@ function DetailCommande({ commande }: { commande: Doc }) {
         </div>
       )}
 
-      {commande.demande?.statut === "en_attente" && <Demande commande={commande} />}
+      {demandeOuverte && <Demande commande={commande} />}
 
       {erreur && <p className="erreur">{erreur}</p>}
 
@@ -322,7 +345,7 @@ function DetailCommande({ commande }: { commande: Doc }) {
         <div className="actions">
           <button
             className="principal"
-            disabled={enCours}
+            disabled={enCours || demandeOuverte}
             onClick={() => lancer(() => appeler("validerSurId", { id: commande.id }))}
           >
             Valider sur l'ID {commande.beneficiaire?.idForever}
@@ -362,7 +385,7 @@ function DetailCommande({ commande }: { commande: Doc }) {
           />
           <button
             className="principal"
-            disabled={enCours || !compagnie.trim()}
+            disabled={enCours || !compagnie.trim() || (commande.total > 0 && !paye)}
             onClick={() => lancer(() => appeler("expedierCommande", { id: commande.id, compagnie, numeroColis }))}
           >
             Marquer expédiée

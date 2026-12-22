@@ -29,6 +29,7 @@ import com.benjo.fboplus.data.libelleMode
 import com.benjo.fboplus.data.libelleStatut
 import com.benjo.fboplus.ui.theme.*
 import com.benjo.fboplus.viewmodel.VentesViewModel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -223,6 +224,7 @@ fun CommandeDetailScreen(
                 Ligne("Total", "%,d FCFA".format(Locale.FRANCE, commande.total), gras = true)
             }
 
+            PaiementCommande(commande)
             SuiviEnvoi(ventesViewModel) { }
 
             if (commande.modifiable) {
@@ -244,7 +246,14 @@ fun CommandeDetailScreen(
                 onDismissRequest = { confirmation = false },
                 containerColor = BlackCard,
                 title = { Text("Annuler la commande ?", color = WhitePrimary, fontWeight = FontWeight.Bold) },
-                text = { Text("Le stock réservé sera libéré.", color = WhiteSub) },
+                text = {
+                    Text(
+                        if (commande.paiementStatut in setOf("a_verifier", "confirme") && commande.mode != "validation")
+                            "Le stock réservé sera libéré. L'argent déjà reçu sera rendu au client par l'administration."
+                        else "Le stock réservé sera libéré.",
+                        color = WhiteSub
+                    )
+                },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmation = false
@@ -272,6 +281,63 @@ private fun Ligne(libelle: String, valeur: String, gras: Boolean = false) {
             color = WhitePrimary,
             fontSize = 14.sp,
             fontWeight = if (gras) FontWeight.Bold else FontWeight.Normal
+        )
+    }
+}
+
+/**
+ * Expédition : personne n'encaisse à l'arrivée, elle se paie avant l'envoi sur un numéro de dépôt de FBO+.
+ * Affiche aussi, pour toute commande, l'argent à rendre au client.
+ */
+@Composable
+private fun PaiementCommande(commande: Commande) {
+    var ouvert by remember { mutableStateOf(false) }
+    val portee = rememberCoroutineScope()
+    val contexte = androidx.compose.ui.platform.LocalContext.current
+    val terminee = commande.statut in setOf("annulee", "retournee")
+    val aPayer = commande.mode == "expedition" && !terminee && !commande.fraisAFixer && commande.total > 0 &&
+        commande.paiementStatut !in setOf("a_verifier", "confirme")
+
+    val (texte, couleur) = when {
+        commande.remboursementStatut == "a_rembourser" -> "L'administration va rendre l'argent au client." to GoldPrimary
+        commande.remboursementStatut == "rembourse" -> "L'argent a été rendu au client." to GreenPrimary
+        commande.mode != "expedition" || terminee -> return
+        commande.fraisAFixer -> "L'administration fixe les frais d'expédition. Vous pourrez ensuite payer." to GoldPrimary
+        commande.paiementStatut == "confirme" -> "Paiement reçu : le colis peut partir." to GreenPrimary
+        commande.paiementStatut == "a_verifier" -> "Paiement déclaré : l'administration le vérifie." to GoldPrimary
+        commande.paiementStatut == "refuse" ->
+            "Paiement refusé${if (commande.paiementMotif.isNotBlank()) " : ${commande.paiementMotif}" else "."}" to RedAlert
+        else -> "À payer avant l'envoi du colis." to GoldPrimary
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(FormeCarte).background(BlackCard).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(texte, color = couleur, fontSize = 14.sp)
+        if (aPayer) {
+            Button(
+                onClick = { ouvert = true },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = BlackDeep)
+            ) { Text("Payer %,d FCFA".format(Locale.FRANCE, commande.total), fontWeight = FontWeight.SemiBold) }
+        }
+    }
+    if (ouvert && aPayer) {
+        FeuilleDepot(
+            pays = commande.pays,
+            montantCommande = commande.total.toLong(),
+            onFermer = { ouvert = false },
+            onDeclarer = { _, operateur, reference, capture, surErreur ->
+                portee.launch {
+                    try {
+                        val chemin = capture?.let { envoyerCapture(contexte, it) }.orEmpty()
+                        VentesRepository.declarerPaiement(commande.docId, operateur, reference, chemin)
+                        ouvert = false
+                    } catch (e: Exception) {
+                        surErreur(e.message ?: "Déclaration impossible pour le moment.")
+                    }
+                }
+            }
         )
     }
 }

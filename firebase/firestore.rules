@@ -312,6 +312,11 @@ service cloud.firestore {
         || estAdminDuPays(resource.data.pays);
     }
 
+    // Argent à rendre à un client : écrit par le serveur seulement, suivi par l'administration du pays.
+    match /remboursements/{id} {
+      allow read: if estAdminDuPays(resource.data.pays);
+    }
+
     // Paiements à la livraison : le livreur voit les siens, l'administration ceux de son pays.
     match /paiements/{id} {
       allow read: if (connecte() && resource.data.livreurId == request.auth.uid) || estAdminDuPays(resource.data.pays);

@@ -183,6 +183,10 @@ describe("paiement à la livraison", () => {
     await declarer(p.reference, { statut: "confirme" });
     expect(await verifierEtRegler(faux, p.reference)).toBe("anomalie");
     expect((await lire(`paiements/${l.id}`))!.statut).toBe("en_attente");
+    // L'argent est bien arrivé : il est inscrit une seule fois comme étant à rendre au client.
+    await verifierEtRegler(faux, p.reference, Date.now() + 3_600_000);
+    const fiches = await db.collection("remboursements").where("commandeId", "==", l.id).get();
+    expect(fiches.docs.map((f) => f.data())).toMatchObject([{ montant: 45500, reference: p.reference, statut: "a_rembourser" }]);
   });
 
   it("un autre livreur ne peut pas demander le paiement", async () => {

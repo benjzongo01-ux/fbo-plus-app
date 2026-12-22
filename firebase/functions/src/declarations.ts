@@ -5,6 +5,7 @@ import { db, exigerConnexion, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_D
 import { exigerPhoto } from "./fichiers.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
+import { inscrireRemboursement } from "./remboursements.js";
 import { preparerRepartition } from "./repartition.js";
 import { identiteDe, lireWallet, mouvementSysteme, operateurDuPays } from "./wallet.js";
 
@@ -16,7 +17,8 @@ import { identiteDe, lireWallet, mouvementSysteme, operateurDuPays } from "./wal
  * déclarent l'opérateur et la référence de la transaction (et une capture, facultative).
  * L'administration du pays vérifie dans le compte marchand :
  * - reçu : paiement de commande confirmé (la répartition automatique se fait), ou wallet crédité ;
- * - refusé : rien n'est crédité ; une livraison déjà remise repasse en « argent à récupérer ».
+ * - refusé : rien n'est crédité ; une livraison déjà remise repasse en « argent à récupérer » ;
+ * - reçu, mais la commande est annulée, retournée ou déjà payée autrement : client à rembourser.
  *
  * Sécurité : le montant d'une commande vient du serveur ; une référence ne peut être déclarée
  * qu'une fois (verrou `referencesPaiement`, illisible par les clients) ; seule l'administration du
@@ -32,14 +34,15 @@ function texte(valeur: unknown, longueurMax = 200): string {
 /** Référence de transaction de l'opérateur, normalisée (majuscules, sans espaces). */
 function referenceTransaction(valeur: unknown): string {
   const ref = texte(valeur, 60).toUpperCase().replace(/\s+/g, "");
-  if (!/^[A-Z0-9.\-_/]{4,40}$/.test(ref)) {
+  if (!/^[A-Z0-9.\-_/]{4,40}$/.test(ref) || ref.replace(/[^A-Z0-9]/g, "").length < 4) {
     throw new HttpsError("invalid-argument", "Référence de transaction invalide : recopiez-la depuis le SMS de l'opérateur.");
   }
   return ref;
 }
 
+/** Lettres et chiffres seuls : un point ou un tiret en plus ne fait pas un nouveau paiement. */
 const cleVerrou = (operateur: string, reference: string) =>
-  createHash("sha256").update(`${operateur}|${reference}`).digest("hex").slice(0, 40);
+  createHash("sha256").update(`${operateur}|${reference.replace(/[^A-Z0-9]/g, "")}`).digest("hex").slice(0, 40);
 
 function capture(valeur: unknown, uid: string): string | null {
   const chemin = texte(valeur, 300);
@@ -173,16 +176,20 @@ export const deciderDeclaration = onAppel("deciderDeclaration", OPTIONS_APPEL, a
 
     // Lectures.
     const livraison = refLivraison ? (await tx.get(refLivraison)).data() : undefined;
-    if (accepter && livraison?.statut === "livree" && livraison.encaissement === "especes") {
-      throw new HttpsError(
-        "failed-precondition",
-        "Cette commande a déjà été payée en espèces au livreur. Si l'argent est aussi arrivé sur ce numéro, remboursez le client, puis refusez ce paiement avec ce motif.",
-      );
-    }
+    const commande = refCommande ? (await tx.get(refCommande)).data() : undefined;
+    // La commande a pu être payée autrement depuis : seule sa propre déclaration change son paiement.
+    const actuelle = commande?.paiement?.declarationId === ref.id;
+    const sansSuite = ["annulee", "retournee"].includes(String(commande?.statut));
+    // Le livreur a vraiment encaissé des espèces (et non une première déclaration refusée) : payée deux fois.
+    // La référence reste alors prise, sinon ce même paiement pourrait être déclaré à nouveau, en recharge.
+    const presumees = livraison?.especesPresumees === true && livraison.especesRemises !== true;
+    const especes = livraison?.statut === "livree" && livraison.encaissement === "especes" && !presumees;
+    const aRendre = accepter && !!commande && (sansSuite || !actuelle || especes);
     let repartir: (() => void) | null = null;
     let crediter: (() => void) | null = null;
-    if (accepter && declaration.type === "commande" && livraison?.statut === "livree" && livraison.encaissement === "mobile_money") {
-      repartir = await preparerRepartition(tx, refCommande!, uid);
+    const remise = livraison?.statut === "livree" || commande?.statut === "expediee";
+    if (accepter && refCommande && !aRendre && remise) {
+      repartir = await preparerRepartition(tx, refCommande, uid);
     }
     if (accepter && declaration.type === "recharge") {
       const wallet = await lireWallet(tx, declaration.uid);
@@ -204,19 +211,25 @@ export const deciderDeclaration = onAppel("deciderDeclaration", OPTIONS_APPEL, a
       decidePar: uid,
       decideLe: FieldValue.serverTimestamp(),
     });
-    if (refCommande) {
+    if (refCommande && actuelle) {
       tx.update(refCommande, {
-        "paiement.statut": accepter ? "confirme" : "refuse",
-        ...(accepter ? {} : { "paiement.motif": motif }),
+        "paiement.statut": accepter && !especes ? "confirme" : "refuse",
+        ...(accepter ? (especes ? { "paiement.motif": "Déjà payée en espèces : à rembourser au client." } : {}) : { "paiement.motif": motif }),
         updatedAt: FieldValue.serverTimestamp(),
       });
+    }
+    if (aRendre && refCommande) {
+      inscrireRemboursement(tx, refCommande.id, commande, declaration as { montant: number }, sansSuite ? "Commande annulée ou retournée" : "Commande déjà payée");
+    } else if (accepter && refLivraison && livraison?.statut === "livree" && presumees) {
+      // Déclaration corrigée : l'argent est bien arrivé, le livreur ne doit plus rien.
+      tx.update(refLivraison, { encaissement: "mobile_money", especesRemises: null, especesPresumees: false, montantEncaisse: 0, updatedAt: FieldValue.serverTimestamp() });
     }
     if (!accepter) {
       // Référence libérée : une déclaration corrigée reste possible.
       tx.delete(db.doc(`referencesPaiement/${cleVerrou(declaration.operateur, declaration.reference)}`));
       // Livraison déjà remise sans argent reçu : l'argent reste à récupérer (comme des espèces).
-      if (refLivraison && livraison?.statut === "livree" && livraison.encaissement === "mobile_money") {
-        tx.update(refLivraison, { encaissement: "especes", especesRemises: false, montantEncaisse: Number(declaration.montant), updatedAt: FieldValue.serverTimestamp() });
+      if (actuelle && refLivraison && livraison?.statut === "livree" && livraison.encaissement === "mobile_money") {
+        tx.update(refLivraison, { encaissement: "especes", especesRemises: false, especesPresumees: true, montantEncaisse: Number(declaration.montant), updatedAt: FieldValue.serverTimestamp() });
       }
     }
     repartir?.();

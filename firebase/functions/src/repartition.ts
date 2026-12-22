@@ -5,6 +5,7 @@ import { HttpsError } from "firebase-functions/v2/https";
 import { db, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
+import { inscrireRemboursement } from "./remboursements.js";
 import { creerIntention, exigerAgregateur, exigerDevise, lienDe, nouvelleReference, ouvrirPaiement } from "./paiements.js";
 import { identiteDe, lireWallet, mouvementSysteme, numeroMobile, operateurDuPays, paiementSimule } from "./wallet.js";
 
@@ -81,6 +82,9 @@ export async function preparerRepartition(tx: Transaction, refCommande: Document
   const commande = (await tx.get(refCommande)).data();
   if (!commande) throw new HttpsError("not-found", "Commande introuvable.");
   if (commande.repartition) return null; // déjà faite : jamais deux fois
+  if (["annulee", "retournee"].includes(commande.statut)) {
+    throw new HttpsError("failed-precondition", "Commande annulée ou retournée : rien à répartir.");
+  }
   const livraison = (await tx.get(db.doc(`deliveries/${refCommande.id}`))).data();
   const pays = String(commande.pays || PAYS_DEFAUT);
   const f = await finances(tx, pays);
@@ -100,8 +104,10 @@ export async function preparerRepartition(tx: Transaction, refCommande: Document
   const encaisse = Number(commande.total) + complement;
   const frais = Number(commande.fraisLivraison ?? 0);
   const commissionLivreur = livraison?.livreurId ? Math.min(Number(livraison.commission ?? 0), frais) : 0;
-  const estimation = await estimerValidation(tx, pays, remise, lignes, f.coefValidation);
-  const reserve = estimation + Math.ceil((estimation * f.margeSecuritePct) / 100);
+  // Déjà validée au siège avant que l'argent arrive : on retient la facture réelle, pas une estimation.
+  const facture = Number.isInteger(commande.factureSiege?.montant) ? Number(commande.factureSiege.montant) : null;
+  const estimation = facture ?? (await estimerValidation(tx, pays, remise, lignes, f.coefValidation));
+  const reserve = facture ?? estimation + Math.ceil((estimation * f.margeSecuritePct) / 100);
   const avantCommission = encaisse - reserve - frais;
   const commissionPlateforme = Math.max(
     0,
@@ -137,7 +143,11 @@ export async function preparerRepartition(tx: Transaction, refCommande: Document
       le: FieldValue.serverTimestamp(),
       par: auteurId,
     };
-    tx.update(refCommande, { repartition, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(refCommande, {
+      repartition,
+      ...(facture !== null ? { regularisation: { lotId: commande.factureSiege.lotId, le: FieldValue.serverTimestamp() } } : {}),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
     mouvementSysteme(tx, fboId, walletFbo, idFbo, {
       montant: benefice,
       type: benefice >= 0 ? "benefice" : "deficit",
@@ -161,7 +171,8 @@ export async function preparerRepartition(tx: Transaction, refCommande: Document
         pays,
         encaisse: FieldValue.increment(encaisse),
         ...(complement > 0 ? { complements: FieldValue.increment(-complement) } : {}),
-        reserveValidation: FieldValue.increment(reserve),
+        // Facture déjà payée au siège : rien à garder en réserve.
+        reserveValidation: FieldValue.increment(facture !== null ? 0 : reserve),
         livraison: FieldValue.increment(partLivraisonPlateforme),
         commissions: FieldValue.increment(commissionPlateforme),
         majLe: FieldValue.serverTimestamp(),
@@ -300,9 +311,12 @@ export const confirmerPaiementSimule = onAppel("confirmerPaiementSimule", OPTION
     const p = (await tx.get(ref)).data();
     if (!p || p.livreurId !== uid) throw new HttpsError("not-found", "Paiement introuvable.");
     if (p.statut !== "en_attente") return { statut: p.statut };
+    const commande = (await tx.get(db.doc(`orders/${id}`))).data();
     const statut = d.succes === true ? "confirme" : "echoue";
     tx.update(ref, { statut, termineLe: FieldValue.serverTimestamp() });
-    if (statut === "confirme") {
+    if (statut === "confirme" && commande && (commande.statut !== "en_livraison" || commande.paiement?.statut === "confirme")) {
+      inscrireRemboursement(tx, id, commande, p as { montant: number }, "Commande déjà payée ou terminée");
+    } else if (statut === "confirme") {
       tx.update(db.doc(`orders/${id}`), {
         paiement: { mode: "mobile_money", statut, montant: p.montant, operateur: p.operateur, reference: p.reference },
       });
@@ -343,10 +357,12 @@ export const confirmerRemiseEspeces = onAppel("confirmerRemiseEspeces", OPTIONS_
 // ───────────────────────── Régularisation au siège ─────────────────────────
 
 /**
- * Appelée à la validation d'un lot au siège, avec la facture réelle. Rend le surplus ou prélève
- * le déficit, et retient les prix facturés pour les prochaines commandes.
+ * Validation d'un lot au siège, avec la facture réelle. Rend le surplus ou prélève le déficit, et
+ * retient les prix facturés pour les prochaines commandes. Fait toutes les lectures et rend la fonction
+ * qui écrit : le lot est marqué validé dans la même transaction, jamais l'un sans l'autre.
  */
-export async function regulariserLot(
+export async function preparerRegularisation(
+  tx: Transaction,
   lotId: string,
   lot: Record<string, unknown>,
   montantFacture: number,
@@ -357,83 +373,106 @@ export async function regulariserLot(
   const fboId = String(lot.fboId);
   const ids = (lot.commandes as string[]) ?? [];
 
-  const bilan = await db.runTransaction(async (tx) => {
-    const commandes = ids.length ? await tx.getAll(...ids.map((i) => db.doc(`orders/${i}`))) : [];
-    const lignes = (lot.lignes as Array<Ligne & { commandeId: string }>) ?? [];
-    let theoriqueTotal = 0;
-    let theoriqueReparti = 0;
-    let reserveRetenue = 0;
-    const aRegulariser: DocumentReference[] = [];
-    let remiseLot = 0;
-    const remises = new Map<string, number>();
-    for (const snap of commandes) {
-      const c = snap.data();
-      if (!c) continue;
-      const remise = Number(c.remiseGrade ?? 0);
-      remiseLot = remise;
-      remises.set(snap.id, remise);
-      const theorique = lignes
-        .filter((l) => l.commandeId === snap.id)
-        .reduce((s, l) => s + Math.ceil(l.prixUnitaire * (1 - remise / 100)) * l.quantite, 0);
-      theoriqueTotal += theorique;
-      if (c.repartition && !c.regularisation) {
-        theoriqueReparti += theorique;
-        reserveRetenue += Number(c.repartition.reserveValidation ?? 0);
-        aRegulariser.push(snap.ref);
-      }
+  const commandes = ids.length ? await tx.getAll(...ids.map((i) => db.doc(`orders/${i}`))) : [];
+  // Ancien lot sans détail : on reprend les lignes des commandes, sinon toute la réserve serait rendue.
+  const lignesLot = (lot.lignes as Array<Ligne & { commandeId: string }>) ?? [];
+  const lignes = lignesLot.length
+    ? lignesLot
+    : commandes.flatMap((s) => ((s.data()?.lignes ?? []) as Ligne[]).map((l) => ({ ...l, commandeId: s.id })));
+  let theoriqueTotal = 0;
+  let theoriqueReparti = 0;
+  let reserveRetenue = 0;
+  const aRegulariser: DocumentReference[] = [];
+  // Argent pas encore arrivé (espèces chez le livreur) : la part de facture attend dans la commande.
+  const enAttente: { ref: DocumentReference; theorique: number }[] = [];
+  let remiseLot = 0;
+  const remises = new Map<string, number>();
+  for (const snap of commandes) {
+    const c = snap.data();
+    if (!c) continue;
+    const remise = Number(c.remiseGrade ?? 0);
+    remiseLot = remise;
+    remises.set(snap.id, remise);
+    const theorique = lignes
+      .filter((l) => l.commandeId === snap.id)
+      .reduce((s, l) => s + Math.ceil(l.prixUnitaire * (1 - remise / 100)) * l.quantite, 0);
+    theoriqueTotal += theorique;
+    if (c.repartition && !c.regularisation) {
+      theoriqueReparti += theorique;
+      reserveRetenue += Number(c.repartition.reserveValidation ?? 0);
+      aRegulariser.push(snap.ref);
+    } else if (!c.repartition) {
+      enAttente.push({ ref: snap.ref, theorique });
     }
-    const tarifs = (await tx.get(db.doc(`tarifsPays/${pays}`))).data() ?? {};
-    const wallet = await lireWallet(tx, fboId);
-    const identite = await identiteDe(tx, fboId);
+  }
+  const tarifs = (await tx.get(db.doc(`tarifsPays/${pays}`))).data() ?? {};
+  const wallet = await lireWallet(tx, fboId);
+  const identite = await identiteDe(tx, fboId);
 
-    // Part de la facture qui revient aux commandes déjà réparties (un lot peut en mélanger).
-    const factureAttribuable = theoriqueTotal > 0 ? Math.round((montantFacture * theoriqueReparti) / theoriqueTotal) : 0;
-    const ecart = reserveRetenue - factureAttribuable;
+  // Part de la facture qui revient aux commandes déjà réparties (un lot peut en mélanger).
+  const factureAttribuable = theoriqueTotal > 0 ? Math.round((montantFacture * theoriqueReparti) / theoriqueTotal) : 0;
+  const ecart = reserveRetenue - factureAttribuable;
 
-    // Écritures.
-    if (aRegulariser.length > 0 && ecart !== 0) {
-      mouvementSysteme(tx, fboId, wallet, identite, {
-        montant: ecart,
-        type: "regularisation",
-        libelle: ecart > 0 ? `Surplus de validation rendu, lot ${lotId.slice(0, 6)}` : `Complément de validation, lot ${lotId.slice(0, 6)}`,
-        reference: lotId,
-        auteurId,
+  return {
+    bilan: { ecart, reserveRetenue, factureAttribuable },
+    ecrire: () => {
+      if (aRegulariser.length > 0 && ecart !== 0) {
+        mouvementSysteme(tx, fboId, wallet, identite, {
+          montant: ecart,
+          type: "regularisation",
+          libelle: ecart > 0 ? `Surplus de validation rendu, lot ${lotId.slice(0, 6)}` : `Complément de validation, lot ${lotId.slice(0, 6)}`,
+          reference: lotId,
+          auteurId,
+        });
+      }
+      // Chaque franc de la facture va à une commande : la dernière prend l'arrondi.
+      let resteFacture = aRegulariser.length || enAttente.length ? montantFacture - factureAttribuable : 0;
+      let resteTheorique = theoriqueTotal - theoriqueReparti;
+      for (const a of enAttente) {
+        const part = resteTheorique > 0 ? Math.round((resteFacture * a.theorique) / resteTheorique) : 0;
+        resteFacture -= part;
+        resteTheorique -= a.theorique;
+        tx.update(a.ref, { factureSiege: { lotId, montant: part } });
+      }
+      for (const ref of aRegulariser) tx.update(ref, { regularisation: { lotId, le: FieldValue.serverTimestamp() } });
+      const compte = db.doc(`comptesPlateforme/${pays}`);
+      tx.set(
+        compte,
+        { pays, reserveValidation: FieldValue.increment(-reserveRetenue), payeSiege: FieldValue.increment(montantFacture), majLe: FieldValue.serverTimestamp() },
+        { merge: true },
+      );
+      tx.create(compte.collection("ecritures").doc(), {
+        type: "facture_siege", lotId, fboId, montantFacture, reserveRetenue, factureAttribuable, ecart, le: FieldValue.serverTimestamp(), par: auteurId,
       });
-    }
-    for (const ref of aRegulariser) tx.update(ref, { regularisation: { lotId, le: FieldValue.serverTimestamp() } });
-    const compte = db.doc(`comptesPlateforme/${pays}`);
-    tx.set(
-      compte,
-      { pays, reserveValidation: FieldValue.increment(-reserveRetenue), payeSiege: FieldValue.increment(montantFacture), majLe: FieldValue.serverTimestamp() },
-      { merge: true },
-    );
-    tx.create(compte.collection("ecritures").doc(), {
-      type: "facture_siege", lotId, fboId, montantFacture, reserveRetenue, factureAttribuable, ecart, le: FieldValue.serverTimestamp(), par: auteurId,
-    });
-    // Apprentissage : prix réels par produit, sinon coefficient du pays (taxes, timbres).
-    // Seulement les produits de ce lot, au grade de leur commande, et à un prix plausible :
-    // une saisie ne peut pas fixer le prix d'autres produits pour tout le pays.
-    const appris = new Map<string, { remise: number; produitId: string; prix: number }>();
-    for (const l of lignes) {
-      const prix = prixFactures[l.produitId];
-      if (prix === undefined) continue;
-      const remise = remises.get(l.commandeId) ?? remiseLot;
-      if (!prixPlausible(prix, l.prixUnitaire * (1 - remise / 100))) continue;
-      appris.set(cleePrix(pays, remise, l.produitId), { remise, produitId: l.produitId, prix });
-    }
-    for (const [cle, p] of appris) {
-      tx.set(db.doc(`prixValidation/${cle}`), { pays, ...p, majLe: FieldValue.serverTimestamp(), lotId });
-    }
-    if (Object.keys(prixFactures).length === 0 && theoriqueTotal > 0) {
-      const observe = montantFacture / theoriqueTotal;
-      if (observe >= 0.8 && observe <= 1.5) {
-        const ancien = Number(tarifs.coefValidation ?? 1);
-        tx.set(db.doc(`tarifsPays/${pays}`), { coefValidation: Math.round((ancien * 0.5 + observe * 0.5) * 10000) / 10000 }, { merge: true });
+      // Apprentissage : prix réels par produit, sinon coefficient du pays (taxes, timbres).
+      // Seulement les produits de ce lot, au grade de leur commande, et à un prix plausible :
+      // une saisie ne peut pas fixer le prix d'autres produits pour tout le pays.
+      const appris = new Map<string, { remise: number; produitId: string; prix: number }>();
+      for (const l of lignes) {
+        const prix = prixFactures[l.produitId];
+        if (prix === undefined) continue;
+        const remise = remises.get(l.commandeId) ?? remiseLot;
+        if (!prixPlausible(prix, l.prixUnitaire * (1 - remise / 100))) continue;
+        appris.set(cleePrix(pays, remise, l.produitId), { remise, produitId: l.produitId, prix });
       }
-    }
-    return { ecart, reserveRetenue, factureAttribuable };
-  });
+      for (const [cle, p] of appris) {
+        tx.set(db.doc(`prixValidation/${cle}`), { pays, ...p, majLe: FieldValue.serverTimestamp(), lotId });
+      }
+      if (Object.keys(prixFactures).length === 0 && theoriqueTotal > 0) {
+        const observe = montantFacture / theoriqueTotal;
+        if (observe >= 0.8 && observe <= 1.5) {
+          const ancien = Number(tarifs.coefValidation ?? 1);
+          tx.set(db.doc(`tarifsPays/${pays}`), { coefValidation: Math.round((ancien * 0.5 + observe * 0.5) * 10000) / 10000 }, { merge: true });
+        }
+      }
+    },
+  };
+}
 
+export type BilanLot = { ecart: number; reserveRetenue: number; factureAttribuable: number };
+
+/** Après la transaction : journal et message au distributeur. */
+export async function annoncerRegularisation(lotId: string, fboId: string, montantFacture: number, bilan: BilanLot, auteurId: string) {
   await journaliser("regularisation_lot", auteurId, lotId, { montantFacture, ...bilan });
   if (bilan.ecart !== 0) {
     const montant = `${Math.abs(bilan.ecart).toLocaleString("fr-FR")} FCFA`;
@@ -447,5 +486,4 @@ export async function regulariserLot(
       `regul_${lotId}`,
     ).catch((e) => logger.warn("Notification de régularisation impossible", e));
   }
-  return bilan;
 }

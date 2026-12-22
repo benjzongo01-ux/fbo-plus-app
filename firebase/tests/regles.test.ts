@@ -488,6 +488,21 @@ describe("wallet", () => {
     });
   });
 
+  it("l'argent à rendre aux clients : lu par l'administration du pays, écrit par le serveur seulement", async () => {
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), "remboursements/x1"), { fboId: "fbo1", montant: 45500, pays: "Burkina Faso", statut: "a_rembourser" }),
+    );
+    await assertSucceeds(getDoc(doc(db("abf", "admin"), "remboursements/x1")));
+    await assertSucceeds(getDoc(doc(db("sa", "super_admin"), "remboursements/x1")));
+    for (const qui of [db("fbo1", "fbo"), db("op", "operateur"), db("l1", "livreur"), db("aci", "admin", CI)]) {
+      await assertFails(getDoc(doc(qui, "remboursements/x1")));
+    }
+    for (const qui of [db("fbo1", "fbo"), db("abf", "admin"), db("sa", "super_admin")]) {
+      await assertFails(updateDoc(doc(qui, "remboursements/x1"), { statut: "rembourse" }));
+      await assertFails(setDoc(doc(qui, "remboursements/x2"), { montant: 1, pays: "Burkina Faso" }));
+    }
+  });
+
   it("les fiches de paiement de l'agrégateur sont fermées à tous, même au super administrateur", async () => {
     for (const qui of [db("fbo1", "fbo"), db("l1", "livreur"), db("sa", "super_admin")]) {
       await assertFails(getDoc(doc(qui, "intentionsPaiement/FBO-1")));

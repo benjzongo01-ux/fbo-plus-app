@@ -233,6 +233,13 @@ object VentesRepository {
         ).await()
     }
 
+    /** Paiement envoyé sur un numéro de dépôt de FBO+ : le serveur fixe le montant, l'administration vérifie. */
+    suspend fun declarerPaiement(docId: String, operateur: String, reference: String, capture: String) {
+        functions.getHttpsCallable("declarerPaiement").call(
+            mapOf("type" to "commande", "id" to docId, "operateur" to operateur, "reference" to reference, "capture" to capture)
+        ).await()
+    }
+
     suspend fun annulerCommande(docId: String, motif: String) {
         functions.getHttpsCallable("annulerCommande")
             .call(mapOf("id" to docId, "motif" to motif)).await()
@@ -295,7 +302,11 @@ object VentesRepository {
             demandeStatut = (doc.get("demande") as? Map<*, *>)?.get("statut") as? String ?: "",
             demandeReponse = (doc.get("demande") as? Map<*, *>)?.get("reponse") as? String ?: "",
             prisSurWallet = ((doc.get("paiement") as? Map<*, *>)?.takeIf { it["mode"] == "wallet" }?.get("montant") as? Number)?.toInt()
-                ?: doc.getLong("complementWallet")?.toInt() ?: 0
+                ?: doc.getLong("complementWallet")?.toInt() ?: 0,
+            paiementStatut = (doc.get("paiement") as? Map<*, *>)?.get("statut") as? String ?: "",
+            paiementMotif = (doc.get("paiement") as? Map<*, *>)?.get("motif") as? String ?: "",
+            fraisAFixer = doc.getBoolean("fraisAFixer") ?: false,
+            remboursementStatut = (doc.get("remboursement") as? Map<*, *>)?.get("statut") as? String ?: ""
         )
     }
 

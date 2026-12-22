@@ -5,7 +5,7 @@ import { exigerRole } from "./commandes.js";
 import { db, exigerMemePays, journaliser, MAX_INSTANCES, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
-import { regulariserLot } from "./repartition.js";
+import { annoncerRegularisation, preparerRegularisation } from "./repartition.js";
 
 /**
  * Validation au siège Forever : c'est elle qui crédite les CC sur l'ID Forever.
@@ -155,8 +155,9 @@ export const validerLotSiege = onAppel("validerLotSiege", OPTIONS_APPEL, async (
   const id = typeof d.id === "string" ? d.id : "";
   const reference = typeof d.reference === "string" ? d.reference.trim().slice(0, 80) : "";
   // Montant réellement payé au siège (facture) : sert à rendre le surplus ou prélever le déficit.
-  const montantFacture = d.montantFacture === undefined || d.montantFacture === null ? null : Number(d.montantFacture);
-  if (montantFacture !== null && (!Number.isInteger(montantFacture) || montantFacture <= 0 || montantFacture > 100_000_000)) {
+  // Obligatoire : sans elle, ce qui a été retenu en trop ne serait jamais rendu.
+  const montantFacture = Number(d.montantFacture ?? 0);
+  if (!Number.isInteger(montantFacture) || montantFacture <= 0 || montantFacture > 100_000_000) {
     throw new HttpsError("invalid-argument", "Montant de la facture invalide.");
   }
   const prixFactures: Record<string, number> = {};
@@ -167,7 +168,7 @@ export const validerLotSiege = onAppel("validerLotSiege", OPTIONS_APPEL, async (
   }
   const ref = db.doc(`lotsValidation/${id}`);
 
-  const lot = await db.runTransaction(async (tx) => {
+  const { lot, bilan } = await db.runTransaction(async (tx) => {
     const lot = (await tx.get(ref)).data();
     if (!lot) throw new HttpsError("not-found", "Lot introuvable.");
     exigerMemePays(req, lot.pays);
@@ -180,7 +181,7 @@ export const validerLotSiege = onAppel("validerLotSiege", OPTIONS_APPEL, async (
     // La facture rend ou prélève de l'argent au distributeur : elle doit rester plausible
     // face au montant théorique du lot (même fourchette que le coefficient de validation).
     // Hors fourchette, seul le super administrateur peut l'enregistrer.
-    if (montantFacture !== null && roleAppelant !== "super_admin") {
+    if (roleAppelant !== "super_admin") {
       const commandes = (lot.commandes as string[]) ?? [];
       const snaps = commandes.length ? await tx.getAll(...commandes.map((c) => db.doc(`orders/${c}`))) : [];
       const remises = new Map(snaps.map((s) => [s.id, Number(s.data()?.remiseGrade ?? 0)]));
@@ -198,10 +199,11 @@ export const validerLotSiege = onAppel("validerLotSiege", OPTIONS_APPEL, async (
         );
       }
     }
+    const { bilan, ecrire } = await preparerRegularisation(tx, id, lot, montantFacture, prixFactures, uid);
     tx.update(ref, {
       statut: "valide",
       reference,
-      ...(montantFacture !== null ? { montantFacture } : {}),
+      montantFacture,
       ...(recu ? { recu } : {}),
       valideLe: FieldValue.serverTimestamp(),
       validePar: uid,
@@ -209,11 +211,12 @@ export const validerLotSiege = onAppel("validerLotSiege", OPTIONS_APPEL, async (
     for (const commandeId of lot.commandes as string[]) {
       tx.update(db.doc(`orders/${commandeId}`), { valideeAuSiege: true, lotValidation: id });
     }
-    return lot;
+    ecrire();
+    return { lot, bilan };
   });
 
   await journaliser("lot_valide_siege", uid, id, { reference, cc: lot.ccTotal, montantFacture });
-  const regularisation = montantFacture !== null ? await regulariserLot(id, lot, montantFacture, prixFactures, uid) : null;
+  await annoncerRegularisation(id, String(lot.fboId), montantFacture, bilan, uid);
   await notifier(
     lot.fboId,
     "Validation au siège",
@@ -221,5 +224,5 @@ export const validerLotSiege = onAppel("validerLotSiege", OPTIONS_APPEL, async (
     "",
     `lotvalide_${id}`,
   );
-  return { id, regularisation };
+  return { id, regularisation: bilan };
 });

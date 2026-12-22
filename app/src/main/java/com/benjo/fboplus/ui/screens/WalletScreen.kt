@@ -265,9 +265,11 @@ fun WalletScreen(onRetour: (() -> Unit)? = null, demanderPin: Boolean = false) {
 /** Dépôt : envoyer l'argent sur un numéro de FBO+, puis déclarer la référence de la transaction. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FeuilleDepot(
+fun FeuilleDepot(
     pays: String,
     onFermer: () -> Unit,
+    // Paiement d'une commande : le montant est fixé par le serveur, il ne se saisit pas.
+    montantCommande: Long? = null,
     onDeclarer: (montant: Long, operateur: String, reference: String, capture: android.net.Uri?, surErreur: (String) -> Unit) -> Unit
 ) {
     val numeros = numerosDepot(pays)
@@ -278,7 +280,7 @@ private fun FeuilleDepot(
     var erreur by remember { mutableStateOf<String?>(null) }
     var enCours by remember { mutableStateOf(false) }
     LaunchedEffect(numeros) { if (choisi == null || choisi !in numeros) choisi = numeros.firstOrNull() }
-    val valeur = montant.toLongOrNull() ?: 0L
+    val valeur = montantCommande ?: montant.toLongOrNull() ?: 0L
     val valide = valeur > 0 && choisi != null && reference.trim().length >= 4
 
     ModalBottomSheet(onDismissRequest = onFermer, containerColor = WSurface) {
@@ -286,12 +288,12 @@ private fun FeuilleDepot(
             Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Déposer", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (montantCommande != null) "Payer la commande" else "Déposer", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             if (numeros.isEmpty()) {
                 Text("Aucun numéro de dépôt n'est encore configuré pour $pays. Contactez l'administration.", color = WGris, fontSize = 14.sp)
                 return@Column
             }
-            Champ(montant, { montant = it.filter(Char::isDigit).take(9) }, "Montant (FCFA)", KeyboardType.Number)
+            if (montantCommande == null) Champ(montant, { montant = it.filter(Char::isDigit).take(9) }, "Montant (FCFA)", KeyboardType.Number)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 numeros.forEach { n ->
                     val actif = n == choisi
@@ -326,9 +328,9 @@ private fun FeuilleDepot(
                 modifier = Modifier.fillMaxWidth().height(56.dp)
             ) {
                 if (enCours) CircularProgressIndicator(Modifier.size(22.dp), color = WNoir, strokeWidth = 2.dp)
-                else Text("Déclarer le dépôt", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                else Text(if (montantCommande != null) "Déclarer le paiement" else "Déclarer le dépôt", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
-            Text("Votre wallet est crédité dès que l'administration a vérifié la réception.", color = WGrisDiscret, fontSize = 12.sp)
+            Text(if (montantCommande != null) "Le colis part dès que l'administration a vérifié la réception." else "Votre wallet est crédité dès que l'administration a vérifié la réception.", color = WGrisDiscret, fontSize = 12.sp)
         }
     }
 }

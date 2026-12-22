@@ -13,12 +13,13 @@ const STATUTS: Record<string, string> = { en_attente: "En attente", paye: "Payé
  */
 export default function Wallet() {
   const { role, pays } = useSession();
-  const [onglet, setOnglet] = useState<"paiements" | "retraits" | "especes" | "soldes" | "historique" | "comptes">("paiements");
+  const [onglet, setOnglet] = useState<"paiements" | "retraits" | "especes" | "remboursements" | "soldes" | "historique" | "comptes">("paiements");
   const declarations = useCollection("declarations", ...filtrePays(role, pays), where("statut", "==", "en_attente"));
   const aVerifier = declarations.docs ? [...declarations.docs].sort((a, b) => (a.creeLe?.toMillis?.() ?? 0) - (b.creeLe?.toMillis?.() ?? 0)) : null;
   const [selection, setSelection] = useState<Record<string, boolean>>({});
   const [paiementLot, setPaiementLot] = useState("");
   const especes = useCollection("deliveries", ...filtrePays(role, pays), where("especesRemises", "==", false));
+  const rembourser = useCollection("remboursements", ...filtrePays(role, pays), where("statut", "==", "a_rembourser"));
   const comptes = useCollection("comptesPlateforme", ...(role === "super_admin" ? [] : [where("pays", "==", pays)]));
   const enAttente = useCollection("retraits", ...filtrePays(role, pays), where("statut", "==", "en_attente"));
   const tous = useCollection("retraits", ...filtrePays(role, pays));
@@ -49,6 +50,7 @@ export default function Wallet() {
         <button className={onglet === "paiements" ? "actif" : ""} onClick={() => setOnglet("paiements")}>Paiements à vérifier{aVerifier?.length ? ` (${aVerifier.length})` : ""}</button>
         <button className={onglet === "retraits" ? "actif" : ""} onClick={() => setOnglet("retraits")}>Retraits à traiter</button>
         <button className={onglet === "especes" ? "actif" : ""} onClick={() => setOnglet("especes")}>Espèces à recevoir{especes.docs?.length ? ` (${especes.docs.length})` : ""}</button>
+        <button className={onglet === "remboursements" ? "actif" : ""} onClick={() => setOnglet("remboursements")}>À rembourser{rembourser.docs?.length ? ` (${rembourser.docs.length})` : ""}</button>
         <button className={onglet === "soldes" ? "actif" : ""} onClick={() => setOnglet("soldes")}>Soldes</button>
         <button className={onglet === "comptes" ? "actif" : ""} onClick={() => setOnglet("comptes")}>Comptes FBO+</button>
         <button className={onglet === "historique" ? "actif" : ""} onClick={() => setOnglet("historique")}>Retraits traités</button>
@@ -125,6 +127,22 @@ export default function Wallet() {
             <table>
               <thead><tr><th>Livrée le</th><th>Client</th><th className="droite">Montant</th><th /></tr></thead>
               <tbody>{especes.docs.map((l) => <LigneEspeces key={l.id} livraison={l} />)}</tbody>
+            </table>
+          )}
+        </>
+      )}
+
+      {onglet === "remboursements" && (
+        <>
+          <p className="discret">
+            Clients qui ont payé une commande annulée, retournée ou déjà payée. Renvoyez l'argent depuis le compte
+            marchand, puis notez ici la référence de l'envoi.
+          </p>
+          <Etat docs={rembourser.docs} erreur={rembourser.erreur} vide="Aucun client à rembourser." />
+          {rembourser.docs && rembourser.docs.length > 0 && (
+            <table>
+              <thead><tr><th>Depuis le</th><th>Commande</th><th>Client</th><th>Paiement reçu</th><th>Raison</th><th className="droite">Montant</th><th /></tr></thead>
+              <tbody>{rembourser.docs.map((r) => <LigneRemboursement key={r.id} remboursement={r} />)}</tbody>
             </table>
           )}
         </>
@@ -315,6 +333,33 @@ function LigneEspeces({ livraison }: { livraison: Doc }) {
           }}
         >
           Espèces reçues
+        </button>
+        {erreur && <div className="erreur">{erreur}</div>}
+      </td>
+    </tr>
+  );
+}
+
+function LigneRemboursement({ remboursement: r }: { remboursement: Doc }) {
+  const { enCours, erreur, lancer } = useAction();
+  return (
+    <tr>
+      <td>{dateCourte(r.creeLe)}</td>
+      <td>{r.titre || r.commandeId?.slice(-6)}</td>
+      <td>{r.clientNom || "—"} <span className="discret">{r.clientTelephone}</span></td>
+      <td>{r.operateur} · <code>{r.reference}</code></td>
+      <td>{r.motif}</td>
+      <td className="droite"><strong>{fcfa(r.montant)}</strong></td>
+      <td className="droite">
+        <button
+          className="principal"
+          disabled={enCours}
+          onClick={() => {
+            const reference = window.prompt(`Après avoir renvoyé ${fcfa(r.montant)} au client, indiquez la référence de l'envoi :`);
+            if (reference && reference.trim()) lancer(() => appeler("confirmerRemboursement", { id: r.id, reference }));
+          }}
+        >
+          Remboursé
         </button>
         {erreur && <div className="erreur">{erreur}</div>}
       </td>
