@@ -38,3 +38,12 @@ firebase/.emulateurs/
 admin-web/dist/
 
 /delivery-app/build
+/siege-app/build
+
+# Mise en ligne : réglages et signature, jamais commités
+admin-web/.env.enligne
+firebase/functions/.env.fbo-plus
+firebase/functions/.env.local
+signature.properties
+*.jks
+*.keystore

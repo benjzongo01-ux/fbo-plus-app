@@ -68,12 +68,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.benjo.fboplus.R
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
+
+/** Site public de FBO+ : conditions, confidentialité, suppression de compte. */
+internal const val SITE_FBO = "https://fbo-plus.web.app"
 
 /*
  * Écran de connexion FBO+. Le même fichier est copié dans FBO+ Delivery (seuls package et R changent) :
@@ -222,9 +227,13 @@ fun EcranConnexion(
             Text(
                 buildAnnotatedString {
                     append("En continuant, vous acceptez les ")
-                    withStyle(SpanStyle(color = Color.White)) { append("Conditions") }
+                    withLink(LinkAnnotation.Url("$SITE_FBO/conditions")) {
+                        withStyle(SpanStyle(color = Color.White)) { append("Conditions") }
+                    }
                     append(" et la ")
-                    withStyle(SpanStyle(color = Color.White)) { append("Politique de confidentialité") }
+                    withLink(LinkAnnotation.Url("$SITE_FBO/confidentialite")) {
+                        withStyle(SpanStyle(color = Color.White)) { append("Politique de confidentialité") }
+                    }
                     append(".")
                 },
                 color = GrisDiscret,

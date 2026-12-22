@@ -195,6 +195,7 @@ function FormulaireCommande({
           <button type="button" className="lien" onClick={onAnnuler}>Modifier mon panier</button>
         </div>
         <p className="discret">Le distributeur vous appelle pour confirmer la commande et les frais de livraison.</p>
+        <p className="discret">Vos coordonnées servent à traiter cette commande. <a href="/confidentialite" target="_blank" rel="noreferrer">Confidentialité</a></p>
       </form>
     </div>
   );

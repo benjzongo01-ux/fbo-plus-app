@@ -33,7 +33,8 @@ fun SecuriteScreen(
     onRetour: () -> Unit,
     onDeconnexion: () -> Unit,
 ) {
-val context = LocalContext.current
+    val liens = androidx.compose.ui.platform.LocalUriHandler.current
+    val context = LocalContext.current
     val activity = context as FragmentActivity
     val storage = remember { SecureTokenStorage(context) }
     val biometricHelper = remember { BiometricAuthHelper(activity) }
@@ -183,6 +184,13 @@ val context = LocalContext.current
                         )
                     )
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                OptionSecurite(
+                    titre = "Supprimer mon compte",
+                    sousTitre = "Voir ce qui est effacé et envoyer la demande",
+                    onClick = { liens.openUri("$SITE_FBO/suppression-compte") }
+                )
 
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
