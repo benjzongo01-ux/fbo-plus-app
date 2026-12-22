@@ -1,6 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
-import { db, exigerConnexion, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
+import { db, exigerConnexion, exigerMemePays, journaliser, OPTIONS_APPEL } from "./commun.js";
 import { onAppel } from "./limites.js";
 
 /**
@@ -151,10 +151,10 @@ export const lireRecu = onAppel("lireRecu", OPTIONS_APPEL, async (req) => {
   if (texte.trim().length < 10) throw new HttpsError("invalid-argument", "Reçu illisible : recommencez le scan.");
   const lu = lireTexteRecu(texte);
   const role = String(req.auth?.token.role);
-  const pays = role === "super_admin" ? null : String(req.auth?.token.pays || PAYS_DEFAUT);
+  const pays = role === "super_admin" ? null : String(req.auth?.token.pays ?? "");
 
   let requete = db.collection("lotsValidation").where("statut", "in", ["a_valider", "au_siege"]);
-  if (pays) requete = requete.where("pays", "==", pays);
+  if (pays !== null) requete = requete.where("pays", "==", pays);
   const lots = (await requete.get()).docs
     .map((d) => ({ id: d.id, ...d.data() }) as Record<string, any>)
     .filter((l) => lu.idsForever.includes(chiffres(String(l.idForever ?? ""))))

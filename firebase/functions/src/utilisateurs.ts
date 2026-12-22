@@ -20,6 +20,17 @@ import { DUREE_MAX_MINUTES, MESSAGE_PAR_DEFAUT, oublierCacheMaintenance, REF_MAI
 
 const cleEmail = (email: string) => email.trim().toLowerCase();
 
+/** Un livreur qui change de pays ou de métier finit d'abord ses missions : elles appartiennent à l'ancien pays. */
+async function exigerMissionsTerminees(uid: string) {
+  const livraisons = await db.collection("deliveries").where("livreurId", "==", uid).get();
+  if (livraisons.docs.map((d) => d.data()).some((l) => ["assignee", "en_livraison"].includes(l.statut) || l.especesRemises === false)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Ce livreur a une livraison en cours ou des espèces à remettre dans son pays actuel. Terminez-les d'abord.",
+    );
+  }
+}
+
 /**
  * Appelée après chaque connexion (Google, email ou SMS). Un nouveau compte devient distributeur (fbo),
  * sauf si le super administrateur a invité son adresse : il reçoit alors le rôle et le pays prévus.
@@ -114,12 +125,15 @@ export const definirRole = onAppel("definirRole", OPTIONS_APPEL, async (req) => 
     throw new HttpsError("not-found", "Utilisateur introuvable.");
   });
   const ancienRole = compte.customClaims?.role as string | undefined;
-  exigerMemePays(req, (await db.doc(`users/${uid}`).get()).data()?.pays);
+  const pays = (await db.doc(`users/${uid}`).get()).data()?.pays;
 
   exigerDroitSurRole(appelant.role, ancienRole);
   exigerDroitSurRole(appelant.role, role);
 
-  await auth.setCustomUserClaims(uid, { ...compte.customClaims, role });
+  if (role !== ancienRole) await exigerMissionsTerminees(uid);
+
+  // Les droits suivent le pays de la fiche : jamais un ancien pays resté dans le compte.
+  await auth.setCustomUserClaims(uid, { ...compte.customClaims, role, ...(estPays(pays) ? { pays } : {}) });
   await db.doc(`users/${uid}`).set({ role }, { merge: true });
   // Force un nouveau jeton : un rôle retiré ne reste pas actif jusqu'à l'expiration de l'ancien.
   await auth.revokeRefreshTokens(uid);
@@ -328,6 +342,7 @@ export const inviterPersonnel = onAppel("inviterPersonnel", OPTIONS_APPEL, async
   // on ne lui donne rien. L'invitation attend, et s'applique quand le propriétaire prouve l'adresse.
   if (existant && existant.emailVerified) {
     if (existant.uid === appelant.uid) throw new HttpsError("permission-denied", "Vous ne pouvez pas changer votre propre rôle.");
+    if (role !== existant.customClaims?.role || pays !== existant.customClaims?.pays) await exigerMissionsTerminees(existant.uid);
     await getAuth().setCustomUserClaims(existant.uid, { ...existant.customClaims, role, pays });
     await getAuth().revokeRefreshTokens(existant.uid);
     await db.doc(`users/${existant.uid}`).set(
@@ -366,6 +381,7 @@ export const definirPays = onAppel("definirPays", OPTIONS_APPEL, async (req) => 
   const compte = await auth.getUser(uid).catch(() => {
     throw new HttpsError("not-found", "Utilisateur introuvable.");
   });
+  if (pays !== compte.customClaims?.pays) await exigerMissionsTerminees(uid);
   await auth.setCustomUserClaims(uid, { ...compte.customClaims, pays });
   await db.doc(`users/${uid}`).set({ pays }, { merge: true });
   await auth.revokeRefreshTokens(uid);

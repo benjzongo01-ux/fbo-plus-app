@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
 import { getBytes, ref, uploadBytes } from "firebase/storage";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
@@ -23,7 +23,7 @@ const stockage = (uid: string, role?: string, pays = "Burkina Faso") =>
 const CI = "Côte d'Ivoire";
 const IDENTITES: [string, string, string?][] = [
   ["a", "admin"], ["abf", "admin"], ["aci", "admin", CI], ["ci", "operateur", CI], ["op-ci", "operateur", CI],
-  ["cor1", "correspondant"], ["cor2", "correspondant", CI], ["f", "fbo"], ["fbo2", "fbo"], ["g", "gestionnaire_stock"],
+  ["cor1", "correspondant"], ["cor2", "correspondant", CI], ["f", "fbo"], ["fbo2", "fbo"], ["g", "gestionnaire_stock"], ["g-ci", "gestionnaire_stock", CI],
   ["l1", "livreur"], ["liv", "livreur"], ["liv1", "livreur"], ["liv2", "livreur"], ["o", "operateur"],
   ["op", "operateur"], ["op-bf", "operateur"], ["sa", "super_admin"],
 ];
@@ -221,6 +221,14 @@ describe("administration par pays", () => {
     await assertFails(getDoc(doc(ci, "stock/w1_p1")));
     await assertFails(getDoc(doc(ci, "users/fbo1")));
     await assertFails(getDoc(doc(db("op-bf", "operateur"), "orders/oci")));
+    // Les listes aussi : tout demander est refusé, demander l'autre pays aussi.
+    for (const [uid, role] of [["aci", "admin"], ["op-ci", "operateur"], ["g-ci", "gestionnaire_stock"]]) {
+      const adminCi = db(uid, role, CI);
+      await assertFails(getDocs(collection(adminCi, "orders")));
+      await assertFails(getDocs(query(collection(adminCi, "orders"), where("pays", "==", "Burkina Faso"))));
+      await assertSucceeds(getDocs(query(collection(adminCi, "orders"), where("pays", "==", CI))));
+    }
+    await assertSucceeds(getDocs(collection(db("sa", "super_admin", ""), "orders")));
   });
 
   it("le super administrateur voit tous les pays", async () => {

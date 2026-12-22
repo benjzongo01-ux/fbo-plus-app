@@ -185,3 +185,29 @@ describe("visiteurs sans compte", () => {
     expect(resultats[12]).toBe("functions/resource-exhausted");
   });
 });
+
+describe("chaque pays reste chez lui", () => {
+  const CI = "Côte d'Ivoire";
+
+  it("un livreur en mission ne change ni de pays ni de rôle avant d'avoir fini", async () => {
+    const sa = await compte("super_admin");
+    const l = await compte("livreur");
+    const mission = adminDb().doc(`deliveries/${randomUUID()}`);
+    await mission.set({ livreurId: l.uid, pays: "Burkina Faso", statut: "assignee" });
+    expect(await codeErreur(sa.appeler("definirPays", { uid: l.uid, pays: CI }))).toBe("functions/failed-precondition");
+    expect(await codeErreur(sa.appeler("definirRole", { uid: l.uid, role: "fbo" }))).toBe("functions/failed-precondition");
+    await mission.update({ statut: "livree", especesRemises: false });
+    expect(await codeErreur(sa.appeler("definirPays", { uid: l.uid, pays: CI }))).toBe("functions/failed-precondition");
+    await mission.update({ especesRemises: true });
+    await sa.appeler("definirPays", { uid: l.uid, pays: CI });
+    expect((await getAuthAdmin().getUser(l.uid)).customClaims?.pays).toBe(CI);
+  });
+
+  it("un nouvel administrateur prend le pays de sa fiche, pas un ancien pays", async () => {
+    const sa = await compte("super_admin");
+    const f = await compte("fbo", { pays: CI });
+    await getAuthAdmin().setCustomUserClaims(f.uid, { role: "fbo", pays: "Burkina Faso" });
+    await sa.appeler("definirRole", { uid: f.uid, role: "admin" });
+    expect((await getAuthAdmin().getUser(f.uid)).customClaims).toMatchObject({ role: "admin", pays: CI });
+  });
+});

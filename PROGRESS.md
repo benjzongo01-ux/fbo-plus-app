@@ -295,6 +295,13 @@ Défauts trouvés par ce test et corrigés :
 
 À savoir : après `npm run donnees`, l'ancien compte du téléphone n'existe plus, donc son PIN est refusé. Utiliser « Code oublié ? » pour se reconnecter.
 
+## Chaque pays reste chez lui (2026-12-22)
+
+- Commandes, livraisons, stocks, wallets, messages et reçus : le personnel ne lit et ne traite que ceux de son pays (règles Firestore et Storage, et chaque fonction du serveur). Le super administrateur voit tout.
+- Livreurs : l'affectation, automatique ou manuelle, ne propose que ceux du pays de la commande.
+- Un livreur en mission, ou qui doit encore remettre des espèces, ne peut plus changer de pays ni de rôle avant d'avoir fini.
+- Un compte qui reçoit un rôle prend le pays de sa fiche, jamais un ancien pays resté dans ses droits.
+
 ## Test de bout en bout sur téléphone
 
 Réalisé le 2026-11-06 sur TECNO Spark 10C (Android 12), avec les émulateurs Firebase et des codes SMS simulés. Une commande créée dans FBO+ a été suivie en direct pendant son traitement dans l'Admin, puis livrée avec FBO+ Delivery.
