@@ -8,6 +8,7 @@ import { auth, surEmulateurs } from "./firebase";
 import Boutique from "./pages/Boutique";
 import Commandes from "./pages/Commandes";
 import Connexion from "./pages/Connexion";
+import { Conditions, Confidentialite, SuppressionCompte } from "./pages/Legal";
 import Livreurs from "./pages/Livreurs";
 import Reappro from "./pages/Reappro";
 import Identites from "./pages/Identites";
@@ -112,6 +113,9 @@ createRoot(document.getElementById("racine")!).render(
     <BrowserRouter>
       <Routes>
         <Route path="/boutique/:uid" element={<Boutique />} />
+        <Route path="/confidentialite" element={<Confidentialite />} />
+        <Route path="/conditions" element={<Conditions />} />
+        <Route path="/suppression-compte" element={<SuppressionCompte />} />
         <Route
           path="*"
           element={

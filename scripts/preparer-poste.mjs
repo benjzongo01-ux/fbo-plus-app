@@ -36,7 +36,7 @@ execSync("npm run build", { cwd: resolve(racine, "firebase/functions"), stdio: "
 const secret = resolve(racine, "firebase/functions/.secret.local");
 if (!existsSync(secret)) {
   // Valeur propre à ce poste : elle ne sert qu'aux émulateurs, jamais au vrai projet.
-  writeFileSync(secret, `PIN_PEPPER=${randomBytes(24).toString("hex")}\n`);
+  writeFileSync(secret, `PIN_PEPPER=${randomBytes(24).toString("hex")}\nBREVO_API_KEY=emulateurs\n`);
   console.log("\nCréé : firebase/functions/.secret.local");
 }
 

@@ -1,5 +1,6 @@
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import { HttpsError } from "firebase-functions/v2/https";
 import { onAppel } from "./limites.js";
 import {
@@ -233,6 +234,9 @@ export const supprimerCompte = onAppel("supprimerCompte", OPTIONS_APPEL, async (
   const profil = (await ref.get()).data();
   if (!profil) throw new HttpsError("not-found", "Utilisateur introuvable.");
 
+  // Photos de la pièce d'identité (livreurs) : effacées d'abord, un échec se voit et se relance.
+  await getStorage().bucket().deleteFiles({ prefix: `kyc/${uid}/` });
+
   await getAuth()
     .deleteUser(uid)
     .catch((e: { code?: string }) => {
@@ -247,6 +251,7 @@ export const supprimerCompte = onAppel("supprimerCompte", OPTIONS_APPEL, async (
   lot.delete(db.doc(`userSecrets/${uid}`));
   lot.delete(db.doc(`boutiques/${uid}`));
   lot.delete(db.doc(`limitesDebit/${uid}`));
+  lot.delete(db.doc(`kyc/${uid}`));
   // Le profil garde nom et rôle pour que l'historique des commandes reste lisible.
   lot.set(
     ref,
@@ -256,6 +261,8 @@ export const supprimerCompte = onAppel("supprimerCompte", OPTIONS_APPEL, async (
       telephone: FieldValue.delete(),
       email: FieldValue.delete(),
       whatsapp: FieldValue.delete(),
+      position: FieldValue.delete(),
+      positionMaj: FieldValue.delete(),
     },
     { merge: true },
   );

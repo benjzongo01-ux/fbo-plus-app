@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getAuth } from "firebase-admin/auth";
+import { getStorage } from "firebase-admin/storage";
 import { adminDb, cle, codeErreur, compte, fermerApplis, preparerAdmin } from "./outils.js";
 
 let produit: string;
@@ -1072,6 +1073,10 @@ describe("suppression de compte", () => {
     await adminDb().doc("customers/a-effacer").set({ ownerId: u.uid, nom: "Client" });
     await adminDb().doc(`userSecrets/${u.uid}`).set({ hash: "x" });
     await adminDb().doc(`boutiques/${u.uid}`).set({ nom: "Vitrine" });
+    await adminDb().doc(`kyc/${u.uid}`).set({ numeroPiece: "B1" });
+    await adminDb().doc(`users/${u.uid}`).set({ position: { lat: 12, lng: -1 } }, { merge: true });
+    const photo = getStorage().bucket("demo-fbo-plus.appspot.com").file(`kyc/${u.uid}/recto.jpg`);
+    await photo.save("image");
 
     expect(await codeErreur((await compte("admin")).appeler("supprimerCompte", { uid: u.uid }))).toBe(
       "functions/permission-denied",
@@ -1083,6 +1088,9 @@ describe("suppression de compte", () => {
     expect((await adminDb().doc(`userSecrets/${u.uid}`).get()).exists).toBe(false);
     expect((await adminDb().doc(`boutiques/${u.uid}`).get()).exists).toBe(false);
     expect((await adminDb().doc(`users/${u.uid}`).get()).data()).toMatchObject({ statut: "supprime" });
+    expect((await adminDb().doc(`users/${u.uid}`).get()).data()?.position).toBeUndefined();
+    expect((await adminDb().doc(`kyc/${u.uid}`).get()).exists).toBe(false);
+    expect((await photo.exists())[0]).toBe(false);
     expect((await adminDb().doc(`orders/${id}`).get()).exists).toBe(true);
 
   });

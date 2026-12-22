@@ -266,21 +266,9 @@ Défauts trouvés par ce test et corrigés :
 3. Biométrie, saisie du PIN après verrouillage automatique, changement de PIN.
 4. Lien entre deux téléphones : le test a été fait sur un seul appareil.
 
-## Pour le lancement (pas maintenant)
+## Pour le lancement
 
-1. Passer `fbo-plus` en formule Blaze : Functions et SMS sont payants. Mettre une alerte de budget.
-2. Activer l'authentification par téléphone, enregistrer les empreintes SHA-1 et SHA-256, vérifier la livraison des SMS au Burkina.
-3. Activer App Check (Play Integrity pour les applications, reCAPTCHA Enterprise pour l'admin web), puis son application sur Firestore, Storage et l'authentification.
-   Dans Authentication, limiter les SMS aux pays ouverts (Burkina Faso, Côte d'Ivoire, Sénégal) pour éviter la fraude aux SMS.
-4. Ajouter FBO+ Delivery au projet et fusionner sa configuration dans son propre `google-services.json`.
-5. Choisir pour Firestore une région cohérente avec `europe-west1`.
-6. Définir le secret : `firebase functions:secrets:set PIN_PEPPER`. Il ne doit plus changer ensuite, sinon tous les PIN deviennent invalides.
-7. Compiler avec `-Pfbo.firebaseReel=true`, et l'admin avec `VITE_FIREBASE_REEL=true` et sa configuration web.
-8. Remplacer `demo-fbo-plus` dans `firebase/.firebaserc`, se connecter avec `firebase login` sous le compte FBO+, puis déployer.
-9. Créer le premier compte avec `scripts/creer-super-admin.mjs`.
-10. Refaire le parcours complet avec de vrais SMS.
-11. Envoi des codes de connexion par email : installer l'extension Firebase « Trigger Email » (collection `mail`) avec un service d'envoi (SMTP du compte FBO+ ou un service gratuit au départ), et une adresse d'expédition au nom de FBO+.
-12. Donner au compte de service des fonctions le rôle « Créateur de jetons du compte de service » (Service Account Token Creator) : `verifierCodeEmail` en a besoin pour créer le jeton de connexion.
+Suivre `MISE-EN-LIGNE.md`, étape par étape. C'est l'utilisateur qui met en ligne. Emails de connexion : `functions/src/envoiEmail.ts` (Brevo), à la place de l'extension « Trigger Email » que Firebase arrête. Pages publiques : `admin-web/src/pages/Legal.tsx`.
 
 Sans `-Pfbo.firebaseReel=true`, les builds Android utilisent toujours les émulateurs, même si `google-services.json` est présent. Sans vrai identifiant dans `.firebaserc`, un `firebase deploy` vise le projet fictif et échoue.
 

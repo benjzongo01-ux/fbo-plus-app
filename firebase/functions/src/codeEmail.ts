@@ -16,7 +16,7 @@ import { limiterDebit } from "./limites.js";
  * clients), 5 essais au plus par code, un code ne sert qu'une fois, débit limité par adresse et
  * par appareil. Les réponses sont les mêmes que l'adresse ait un compte ou non.
  *
- * Envoi : un document dans « mail », lu par l'extension Firebase « Trigger Email » au lancement.
+ * Envoi : un document dans « mail », envoyé puis effacé par envoiEmail.ts (service Brevo).
  * Sur les émulateurs, le code s'affiche aussi dans le journal des fonctions.
  */
 const DUREE_MS = 10 * 60 * 1000;

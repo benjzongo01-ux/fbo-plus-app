@@ -201,3 +201,11 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 /* Chiffres clés en tête de page (Wallet). */
 .grille-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .grille-stats strong { font-size: 22px; display: block; margin-top: 4px; }
+
+/* Pages publiques : confidentialité, conditions, suppression de compte. */
+.legal { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; line-height: 1.65; }
+.legal h1 { margin: 16px 0 4px; }
+.legal h2 { margin: 28px 0 8px; font-size: 18px; }
+.legal li { margin-bottom: 8px; }
+.legal a:not(.bouton) { color: var(--or); }
+.legal nav { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--bordure); }

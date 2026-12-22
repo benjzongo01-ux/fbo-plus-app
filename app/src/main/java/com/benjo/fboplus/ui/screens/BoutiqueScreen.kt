@@ -36,7 +36,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 
 /** Domaine attribué par Firebase Hosting au projet, actif une fois le site déployé. */
-private const val DOMAINE_BOUTIQUE = "https://fbo-plus.web.app"
+private const val DOMAINE_BOUTIQUE = SITE_FBO
 
 private fun qrCode(contenu: String, taille: Int = 720): Bitmap {
     val matrice = QRCodeWriter().encode(contenu, BarcodeFormat.QR_CODE, taille, taille)

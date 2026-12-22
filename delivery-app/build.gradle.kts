@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -8,6 +10,11 @@ val firebaseReel = providers.gradleProperty("fbo.firebaseReel").orNull == "true"
 if (firebaseReel) apply(plugin = "com.google.gms.google-services")
 // Identifiant « client Web » OAuth du projet Firebase. Vide = Google de test sur émulateurs.
 val googleWebClientId = providers.gradleProperty("fbo.googleWebClientId").orNull ?: ""
+
+// Signature Play Store : signature.properties à la racine, jamais commité (voir MISE-EN-LIGNE.md).
+val signature = Properties().apply {
+    rootProject.file("signature.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
 
 android {
     namespace = "com.benjo.fboplus.delivery"
@@ -25,12 +32,22 @@ android {
         versionName = "1.0"
     }
 
+    signingConfigs {
+        if (signature.containsKey("fichier")) create("play") {
+            storeFile = rootProject.file(signature.getProperty("fichier"))
+            storePassword = signature.getProperty("motDePasse")
+            keyAlias = signature.getProperty("alias")
+            keyPassword = signature.getProperty("motDePasse")
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("boolean", "EMULATEUR_FIREBASE", "${!firebaseReel}")
             buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${googleWebClientId}\"")
         }
         release {
+            signingConfig = signingConfigs.findByName("play")
             buildConfigField("boolean", "EMULATEUR_FIREBASE", "${!firebaseReel}")
             buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${googleWebClientId}\"")
         }
