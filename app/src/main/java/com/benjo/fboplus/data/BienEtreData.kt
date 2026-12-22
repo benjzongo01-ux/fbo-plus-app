@@ -53,6 +53,12 @@ val BIEN_ETRE = listOf(
         produitsRefs = listOf("71", "289", "463", "470", "471", "547", "548", "659")
     ),
     BienEtre(
+        nom = "Équilibre de la glycémie",
+        emoji = "🍃",
+        description = "Aide à maintenir une glycémie normale, avec une alimentation équilibrée. Ne changez jamais un traitement sans votre médecin.",
+        produitsRefs = listOf("289", "71", "464")
+    ),
+    BienEtre(
         nom = "Défenses naturelles",
         emoji = "🛡️",
         description = "Soutient les défenses naturelles de l'organisme.",
