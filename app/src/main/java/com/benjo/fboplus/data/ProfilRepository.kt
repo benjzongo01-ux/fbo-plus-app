@@ -32,9 +32,10 @@ object ProfilRepository {
         ecoute?.remove()
         ecoute = db.document("users/$uid").addSnapshotListener { doc, _ ->
             if (doc == null || !doc.exists()) return@addSnapshotListener
-            val local = getProfil(context)
-
             if (doc.getString("prenom").isNullOrBlank()) return@addSnapshotListener
+            // Tant que la reprise n'est pas décidée, l'ancien profil du téléphone n'est pas écrasé.
+            if (VentesRepository.propositionImport.value != null) rangerAPart(context, uid)
+            val local = getProfil(context)
             val fusionne = depuisFirestore(doc, local)
             enregistrerLocal(context, fusionne)
             _profil.value = fusionne
@@ -46,11 +47,16 @@ object ProfilRepository {
         if (local.prenom.isNotBlank()) envoyer(local)
     }
 
-    /** Ce compte a refusé l'import : il repart d'un profil vide, rangé à part. L'ancien reste sur le téléphone. */
+    /** Ce compte a refusé l'import : son profil, relu sur le serveur, est rangé à part. L'ancien reste sur le téléphone. */
     fun refuserProfilLocal(context: Context) {
         val id = uid ?: return
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_REFUS + id, true).apply()
+        rangerAPart(context, id)
         _profil.value = getProfil(context)
+        demarrer(context, id)
+    }
+
+    private fun rangerAPart(context: Context, id: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_REFUS + id, true).apply()
     }
 
     private fun cleProfil(context: Context): String {

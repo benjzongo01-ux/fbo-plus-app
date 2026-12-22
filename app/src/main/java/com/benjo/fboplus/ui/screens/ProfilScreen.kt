@@ -269,7 +269,7 @@ fun ProfilScreen(
             title = { Text("Se déconnecter ?", color = WhitePrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Un code SMS vous sera demandé pour vous reconnecter.",
+                    "Pour revenir, connectez-vous avec votre adresse email ou Google.",
                     color = WhiteSub
                 )
             },
