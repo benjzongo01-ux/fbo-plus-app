@@ -12,7 +12,7 @@ object ProductRepository {
     private val produitsEmbarques = listOf(
         // === BUVABLE ===
         Product(id = 1, ref = "15", nameFr = "PULPE D'ALOES", categorie = "Buvable", prixPublic = 22000, cc = 0.100, imageRes = R.drawable.aloe_vera_gel,
-            description = "Boisson gélifiée à base de pulpe d'Aloe vera pure et stabilisée, qui soutient la digestion, renforce les défenses naturelles de l'organisme et favorise une bonne santé globale. 1 litre"),
+            description = "Boisson gélifiée à base de pulpe d'Aloe vera pure et stabilisée, qui aide à la digestion, favorise un bon transit, aide à maintenir la flore intestinale et soutient les défenses naturelles de l'organisme. 1 litre"),
         Product(id = 2, ref = "34", nameFr = "ALOE BERRY NECTAR", categorie = "Buvable", prixPublic = 22000, cc = 0.100, imageRes = R.drawable.aloe_berry_nectar,
             description = "Boisson à l'Aloe vera enrichie en jus de canneberge et de pomme, qui soutient la santé du système urinaire tout en apportant les bienfaits digestifs de l'Aloe vera. 1 litre"),
         Product(id = 3, ref = "77", nameFr = "COEUR D'ALOES", categorie = "Buvable", prixPublic = 22000, cc = 0.100, imageRes = R.drawable.aloe_peaches,
@@ -22,9 +22,9 @@ object ProductRepository {
         Product(id = 5, ref = "200", nameFr = "INFUSION FLEUR ALOES", categorie = "Buvable", prixPublic = 15500, cc = 0.070, imageRes = R.drawable.aloe_blossom_tea,
             description = "Tisane aux fleurs d'Aloe vera, cannelle et clous de girofle, idéale pour se détendre et favoriser une bonne digestion à tout moment de la journée. 24 sachets"),
         Product(id = 6, ref = "716", nameFr = "PULPE D'ALOES 33 ML", categorie = "Buvable", prixPublic = 7000, cc = 0.030, imageRes = R.drawable.aloe_vera_gel_330ml,
-            description = "Boisson gélifiée à base de pulpe d'Aloe vera pure et stabilisée, qui soutient la digestion, renforce les défenses naturelles de l'organisme et favorise une bonne santé globale. 33 ml"),
+            description = "Boisson gélifiée à base de pulpe d'Aloe vera pure et stabilisée, qui aide à la digestion, favorise un bon transit, aide à maintenir la flore intestinale et soutient les défenses naturelles de l'organisme. 33 ml"),
         Product(id = 7, ref = "721", nameFr = "FOREVER FAB", categorie = "Buvable", prixPublic = 5000, cc = 0.019, imageRes = R.drawable.fab_energy,
-            description = "Boisson énergisante naturelle à l'Aloe vera, idéale pour stimuler le tonus et la concentration sans effet de fatigue par la suite. 250 ml"),
+            description = "Boisson énergisante à l'Aloe vera, qui donne de l'énergie à l'organisme, stimule le tonus et aide à réduire la fatigue. 250 ml"),
 
         // === PRODUIT DE LA RUCHE ===
         Product(id = 8, ref = "26", nameFr = "POLLEN FOREVER", categorie = "Produit de la ruche", prixPublic = 13000, cc = 0.060, imageRes = R.drawable.bee_pollen,

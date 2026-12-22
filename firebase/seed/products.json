@@ -6,7 +6,7 @@
     "categorie": "Buvable",
     "prix": 22000,
     "cc": 0.1,
-    "description": "Boisson gélifiée à base de pulpe d'Aloe vera pure et stabilisée, qui soutient la digestion, renforce les défenses naturelles de l'organisme et favorise une bonne santé globale. 1 litre",
+    "description": "Boisson gélifiée à base de pulpe d'Aloe vera pure et stabilisée, qui aide à la digestion, favorise un bon transit, aide à maintenir la flore intestinale et soutient les défenses naturelles de l'organisme. 1 litre",
     "actif": true
   },
   {
@@ -56,7 +56,7 @@
     "categorie": "Buvable",
     "prix": 7000,
     "cc": 0.03,
-    "description": "Boisson gélifiée à base de pulpe d'Aloe vera pure et stabilisée, qui soutient la digestion, renforce les défenses naturelles de l'organisme et favorise une bonne santé globale. 33 ml",
+    "description": "Boisson gélifiée à base de pulpe d'Aloe vera pure et stabilisée, qui aide à la digestion, favorise un bon transit, aide à maintenir la flore intestinale et soutient les défenses naturelles de l'organisme. 33 ml",
     "actif": true
   },
   {
@@ -66,7 +66,7 @@
     "categorie": "Buvable",
     "prix": 5000,
     "cc": 0.019,
-    "description": "Boisson énergisante naturelle à l'Aloe vera, idéale pour stimuler le tonus et la concentration sans effet de fatigue par la suite. 250 ml",
+    "description": "Boisson énergisante à l'Aloe vera, qui donne de l'énergie à l'organisme, stimule le tonus et aide à réduire la fatigue. 250 ml",
     "actif": true
   },
   {

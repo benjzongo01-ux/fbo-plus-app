@@ -25,8 +25,14 @@ val BIEN_ETRE = listOf(
     BienEtre(
         nom = "Énergie et vitalité",
         emoji = "⚡",
-        description = "Donne du tonus et aide à réduire la fatigue de tous les jours.",
+        description = "Donne de l'énergie à l'organisme et aide à réduire la fatigue de tous les jours.",
         produitsRefs = listOf("721", "36", "26", "504", "439", "188", "215", "37", "207", "68")
+    ),
+    BienEtre(
+        nom = "Équilibre de l'organisme",
+        emoji = "🌱",
+        description = "Aide au bon maintien de l'organisme au quotidien.",
+        produitsRefs = listOf("15", "716", "439", "37", "68", "456", "457", "458", "459")
     ),
     BienEtre(
         nom = "Articulations et mobilité",
