@@ -423,6 +423,13 @@ describe("wallet", () => {
     });
   });
 
+  it("les fiches de paiement de l'agrégateur sont fermées à tous, même au super administrateur", async () => {
+    for (const qui of [db("fbo1", "fbo"), db("l1", "livreur"), db("sa", "super_admin")]) {
+      await assertFails(getDoc(doc(qui, "intentionsPaiement/FBO-1")));
+      await assertFails(setDoc(doc(qui, "intentionsPaiement/FBO-1"), { statut: "confirme" }));
+    }
+  });
+
   it("le titulaire lit son wallet mais n'écrit jamais son solde", async () => {
     const moi = db("fbo1", "fbo");
     await assertSucceeds(getDoc(doc(moi, "wallets/fbo1")));

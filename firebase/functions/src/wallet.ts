@@ -2,6 +2,8 @@ import { FieldValue, Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { db, exigerAdmin, exigerConnexion, exigerMemePays, exigerSuperAdmin, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
+import type { Agregateur } from "./agregateur.js";
+import { creerIntention, exigerAgregateur, exigerDevise, lienDe, nouvelleReference, ouvrirPaiement } from "./paiements.js";
 import { exigerPinValide, OPTIONS_PIN } from "./pin.js";
 
 /**
@@ -233,41 +235,55 @@ function inscrire(
 /** Démarre un dépôt par mobile money. Le wallet n'est crédité qu'à la confirmation du paiement. */
 export const demarrerDepot = onAppel("demarrerDepot", OPTIONS_APPEL, async (req) => {
   const uid = exigerConnexion(req);
-  const d = (req.data ?? {}) as Record<string, unknown>;
+  const agregateur = paiementSimule() ? null : exigerAgregateur("Les dépôts ne sont pas encore ouverts.");
+  return creerDepot(uid, req.auth?.token.role, (req.data ?? {}) as Record<string, unknown>, agregateur);
+});
+
+/** Sans agrégateur : dépôt simulé, réservé aux émulateurs. */
+export async function creerDepot(uid: string, role: unknown, d: Record<string, unknown>, agregateur: Agregateur | null) {
   const cle = cleIdempotence(d.cleIdempotence);
   const ref = db.doc(`depots/${uid}_${cle}`);
+  if (!agregateur && !paiementSimule()) throw new HttpsError("unavailable", "Les dépôts ne sont pas encore ouverts.");
+  const reference = nouvelleReference();
 
-  return db.runTransaction(async (tx) => {
-    const deja = await tx.get(ref);
-    if (deja.exists) return { id: ref.id, statut: deja.data()!.statut, simule: deja.data()!.fournisseur === "simule" };
-    const qui = await titulaire(tx, uid, req.auth?.token.role);
+  const depot = await db.runTransaction(async (tx) => {
+    const deja = (await tx.get(ref)).data();
+    if (deja) return { cree: false, statut: String(deja.statut), fournisseur: deja.fournisseur, reference: deja.reference, operateur: "", numero: "" };
+    const qui = await titulaire(tx, uid, role);
     const r = await reglages(tx);
     const montant = montantPositif(d.montant);
     if (montant < r.depotMin || montant > r.depotMax) {
       throw new HttpsError("invalid-argument", `Dépôt entre ${fcfa(r.depotMin)} et ${fcfa(r.depotMax)}.`);
     }
-    if (!paiementSimule()) {
-      // Branchement de l'agrégateur de paiement au lancement (CinetPay, PayDunya…).
-      throw new HttpsError("unavailable", "Les dépôts ne sont pas encore ouverts.");
-    }
+    const operateur = operateurDuPays(d.operateur, qui.pays);
+    const numero = numeroMobile(d.numero, qui.pays);
+    const fournisseur = agregateur?.nom ?? "simule";
+    if (agregateur) creerIntention(tx, agregateur, reference, { type: "depot", cibleId: ref.id, uid, montant, devise: exigerDevise(qui.pays) });
     tx.create(ref, {
       uid,
       nom: qui.nom,
       pays: qui.pays,
       montant,
-      operateur: operateurDuPays(d.operateur, qui.pays),
-      numero: numeroMobile(d.numero, qui.pays),
+      operateur,
+      numero,
       statut: "en_attente",
-      fournisseur: "simule",
+      fournisseur,
+      reference,
       creeLe: FieldValue.serverTimestamp(),
     });
-    return { id: ref.id, statut: "en_attente", simule: true };
+    return { cree: true, statut: "en_attente", fournisseur, reference, operateur, numero };
   });
-});
+  const reponse = { id: ref.id, statut: depot.statut, simule: depot.fournisseur === "simule" };
+  if (!agregateur || reponse.simule) return reponse;
+  const lien = depot.cree
+    ? await ouvrirPaiement(agregateur, reference, { description: "Dépôt FBO+ Wallet", operateur: depot.operateur, numero: depot.numero })
+    : await lienDe(depot.reference);
+  return { ...reponse, reference: depot.reference, lien };
+}
 
 /**
  * Émulateurs uniquement : joue la confirmation (ou le refus) du paiement sur le téléphone du client.
- * Au lancement, c'est la notification de l'agrégateur qui appellera la même logique.
+ * Avec un agrégateur, seule la vérification faite par le serveur confirme (paiements.ts).
  */
 export const confirmerDepotSimule = onAppel("confirmerDepotSimule", OPTIONS_APPEL, async (req) => {
   const uid = exigerConnexion(req);
