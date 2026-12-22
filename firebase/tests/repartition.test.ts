@@ -99,14 +99,15 @@ describe("répartition automatique", () => {
     expect((await wallet(livreur.uid)).solde).toBe(1000);
   });
 
-  it("prix trop bas : le complément est pris sur le wallet à la commande, l'excédent revient au bénéfice", async () => {
+  it("prix trop bas : le complément est pris sur le wallet à la commande, l'excédent est rendu quand les frais sont fixés", async () => {
     const { u, operateur, id } = await livrer({ mobile: false, prixClient: 22880, clientPaieLivraison: false, wallet: 3000 });
-    // Seuil estimé : 22 880 de validation + 2 000 de livraison au plus (fourchette du pays).
-    expect((await commande(id)).complementWallet).toBe(2000);
-    expect((await wallet(u.uid)).solde).toBe(1000);
+    // Pris à la commande : 2 000 de livraison au plus (fourchette du pays). Frais fixés à 1 500 : 500 reviennent.
+    const mouvements = (await adminDb().collection(`wallets/${u.uid}/mouvements`).get()).docs.map((m) => m.data().montant);
+    expect(mouvements.sort((a, b) => a - b)).toEqual([-2000, 500]);
+    expect((await commande(id)).complementWallet).toBe(1500);
+    expect((await wallet(u.uid)).solde).toBe(1500);
     await operateur.appeler("confirmerRemiseEspeces", { id });
-    // Encaissé 22 880 + 2 000 de complément ; livraison réelle 1 500 : 500 reviennent.
-    expect((await commande(id)).repartition).toMatchObject({ encaisse: 24880, complementWallet: 2000, benefice: 500 });
+    expect((await commande(id)).repartition).toMatchObject({ encaisse: 24380, complementWallet: 1500, benefice: 0 });
     expect((await wallet(u.uid)).solde).toBe(1500);
   });
 

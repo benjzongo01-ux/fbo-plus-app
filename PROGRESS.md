@@ -185,6 +185,17 @@ Mode maintenance (`parametres/maintenance`, réglé par `definirMaintenance`) :
 - **Android** : sauvegarde Google coupée pour FBO+, écrans PIN, wallet et identité protégés des captures (versions publiées), copie hors ligne effacée au démarrage qui suit une déconnexion.
 - **Limites acceptées** : pas de PIN pour le retrait d'un livreur (nouveau numéro signalé à l'administration) ; un attaquant avec beaucoup d'adresses IP peut encore saturer les codes d'une adresse email (Google reste possible).
 
+## Deuxième contrôle de sécurité, côté argent (2026-12-22, à la demande de l'utilisateur)
+
+- **Monnaie** : commandes, dépôts et retraits refusés dans un pays sans devise réglée (`exigerDevise`, aujourd'hui la Guinée), même avec un entrepôt. Ses prix sont à régler avant de l'ouvrir.
+- **Transport payé par le distributeur** : quand le centre fixe ou corrige les frais, la différence est prise ou rendue sur le wallet (`preparerFrais`). Solde insuffisant : la commande n'avance pas.
+- **Retraits** : une dette ne se retire pas et se règle d'abord quand un retrait est refusé. Compte suspendu : retraits en attente gelés (`gele`), impossibles à valider.
+- **Personne ne décide pour son propre argent** (`exigerPasSoiMeme`) : retraits, dépôts, espèces, remboursements, lots, demandes.
+- **Suppression d'un compte** : refusée s'il reste de l'argent, une dette, un paiement à vérifier, une commande ou une livraison en cours, des espèces non remises.
+- **Ancienne vente importée** : ne peut plus recevoir de déclaration de paiement.
+- **Admin > Wallet** : remboursement toujours vers le numéro qui a payé ; échecs du paiement groupé affichés ; colonne « Doit à FBO+ ».
+- Tests : `firebase/tests/failles.test.ts` (chaque attaque passait avant sa correction).
+
 ## Argent des commandes annulées, retournées ou expédiées (2026-12-22, à la demande de l'utilisateur)
 
 - **Demandes du distributeur** : l'état de la commande est revérifié au moment où l'argent bouge (`exigerEtape`). Annuler ferme la demande en attente ; une validation ne part pas au siège tant qu'une demande attend.
@@ -205,7 +216,7 @@ Mode maintenance (`parametres/maintenance`, réglé par `definirMaintenance`) :
 
 ## Répartition automatique de l'argent (2026-11-12)
 
-- Le distributeur indique librement **ce que paie le client** et qui paie la livraison, puis confirme le montant. Si ce prix ne couvre pas la validation, la livraison (non facturée au client) et la commission, le **complément est pris sur son wallet** à la commande ; sans solde suffisant, la commande est refusée. L'excédent éventuel revient au bénéfice à la répartition.
+- Le distributeur indique librement **ce que paie le client** et qui paie la livraison, puis confirme le montant. Si ce prix ne couvre pas la validation, la livraison (non facturée au client) et la commission, le **complément est pris sur son wallet** à la commande ; sans solde suffisant, la commande est refusée. L'excédent éventuel lui est rendu dès que le centre fixe les frais.
 - Validation sur l'ID : le distributeur demande l'annulation ou la modification ; l'administration accepte (wallet remboursé ou ajusté) ou refuse avec un motif (`deciderDemande`). Validée au siège : ni annulable, ni modifiable, ni remboursable.
 - À la livraison : paiement **mobile money** (QR code ou demande sur le téléphone du client ; simulé sur les émulateurs) ou **espèces** (réparties quand l'administration confirme la remise par le livreur). Plus de signature du client ; plus de liste de contrôle qualité.
 - Répartition (`functions/src/repartition.ts`), une seule fois par commande, somme vérifiée : réserve de validation (prix appris des factures, sinon prix remisé × coefficient du pays), commission du livreur, part livraison de la plateforme, commission FBO+ (réglable : `commissionPlateformeFixe`, `commissionPlateformePct`, `margeSecuritePct` dans `tarifsPays`), bénéfice du distributeur. Bénéfice négatif : dette, réglée en priorité par les entrées suivantes.

@@ -149,6 +149,9 @@ export const definirStatut = onAppel("definirStatut", OPTIONS_APPEL, async (req)
   await auth.updateUser(uid, { disabled: statut === "suspendu" });
   if (statut === "suspendu") await auth.revokeRefreshTokens(uid);
   await db.doc(`users/${uid}`).set({ statut }, { merge: true });
+  // Ses retraits en attente sont signalés gelés : l'administration de son pays ne doit pas les envoyer.
+  const retraits = await db.collection("retraits").where("uid", "==", uid).where("statut", "==", "en_attente").get();
+  await Promise.all(retraits.docs.map((r) => r.ref.update({ gele: statut === "suspendu" })));
   await journaliser("statut_modifie", appelant.uid, uid, { statut });
 
   return { uid, statut };
@@ -218,6 +221,28 @@ export const corrigerIdForever = onAppel("corrigerIdForever", OPTIONS_APPEL, asy
   return { idDistributeur: id };
 });
 
+/** Ce qui reste à régler avant de supprimer un compte : après, plus personne ne pourrait le toucher ni le réclamer. */
+async function resteARegler(uid: string): Promise<string | null> {
+  const [wallet, declarations, commandes, livraisons] = await Promise.all([
+    db.doc(`wallets/${uid}`).get(),
+    db.collection("declarations").where("uid", "==", uid).get(),
+    db.collection("orders").where("fboId", "==", uid).get(),
+    db.collection("deliveries").where("livreurId", "==", uid).get(),
+  ]);
+  const w = wallet.data() ?? {};
+  if (Number(w.solde ?? 0) > 0 || Number(w.bloque ?? 0) > 0) return "il reste de l'argent dans son wallet";
+  if (Number(w.dette ?? 0) > 0) return "ce compte doit encore de l'argent à FBO+";
+  if (declarations.docs.some((d) => d.data().statut === "en_attente")) return "un paiement déclaré attend d'être vérifié";
+  const enCours = commandes.docs.map((d) => d.data()).some((c) =>
+    ["nouvelle", "confirmee", "en_preparation", "prete", "assignee", "en_livraison"].includes(c.statut) ||
+    (c.statut === "livree" && c.mode && !c.repartition));
+  if (enCours) return "une commande est en cours ou son argent n'est pas encore arrivé";
+  if (livraisons.docs.map((d) => d.data()).some((l) => ["assignee", "en_livraison"].includes(l.statut) || l.especesRemises === false)) {
+    return "une livraison est en cours ou des espèces ne sont pas encore remises";
+  }
+  return null;
+}
+
 /**
  * Supprime un compte : il ne peut plus se connecter et ses données privées sont effacées
  * (PIN, fiches clients, vitrine, appareils). Les commandes restent, pour l'historique et la comptabilité.
@@ -233,6 +258,8 @@ export const supprimerCompte = onAppel("supprimerCompte", OPTIONS_APPEL, async (
   const ref = db.doc(`users/${uid}`);
   const profil = (await ref.get()).data();
   if (!profil) throw new HttpsError("not-found", "Utilisateur introuvable.");
+  const reste = await resteARegler(uid);
+  if (reste) throw new HttpsError("failed-precondition", `Suppression impossible : ${reste}. Réglez-le d'abord ; en attendant, vous pouvez suspendre le compte.`);
 
   // Photos de la pièce d'identité (livreurs) : effacées d'abord, un échec se voit et se relance.
   await getStorage().bucket().deleteFiles({ prefix: `kyc/${uid}/` });

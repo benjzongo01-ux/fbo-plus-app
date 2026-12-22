@@ -18,6 +18,7 @@ export default function Wallet() {
   const aVerifier = declarations.docs ? [...declarations.docs].sort((a, b) => (a.creeLe?.toMillis?.() ?? 0) - (b.creeLe?.toMillis?.() ?? 0)) : null;
   const [selection, setSelection] = useState<Record<string, boolean>>({});
   const [paiementLot, setPaiementLot] = useState("");
+  const [echecsLot, setEchecsLot] = useState<string[]>([]);
   const especes = useCollection("deliveries", ...filtrePays(role, pays), where("especesRemises", "==", false));
   const rembourser = useCollection("remboursements", ...filtrePays(role, pays), where("statut", "==", "a_rembourser"));
   const comptes = useCollection("comptesPlateforme", ...(role === "super_admin" ? [] : [where("pays", "==", pays)]));
@@ -30,6 +31,8 @@ export default function Wallet() {
   const historique = tous.docs ? tous.docs.filter((d) => d.statut !== "en_attente").sort(parDate) : null;
   const soldes = wallets.docs ? [...wallets.docs].sort((a, b) => (b.solde ?? 0) - (a.solde ?? 0)) : null;
   const totalSoldes = soldes?.reduce((s, w) => s + (w.solde ?? 0), 0) ?? 0;
+  // Compte suspendu : son retrait reste visible, mais ne se sélectionne pas et ne se paie pas.
+  const payables = aTraiter?.filter((r) => !r.gele) ?? [];
   const totalAttente = aTraiter?.reduce((s, r) => s + (r.montant ?? 0), 0) ?? 0;
 
   return (
@@ -79,21 +82,23 @@ export default function Wallet() {
             <>
               <div className="actions">
                 {[...new Set(aTraiter.map((r) => r.operateur))].map((op) => (
-                  <button key={op} className="secondaire" onClick={() => exporterRetraits(aTraiter.filter((r) => r.operateur === op && selection[r.id]), op)}>
+                  <button key={op} className="secondaire" onClick={() => exporterRetraits(payables.filter((r) => r.operateur === op && selection[r.id]), op)}>
                     Exporter la sélection {op}
                   </button>
                 ))}
                 <button
                   className="principal"
-                  disabled={!!paiementLot || !aTraiter.some((r) => selection[r.id])}
+                  disabled={!!paiementLot || !payables.some((r) => selection[r.id])}
                   onClick={async () => {
-                    const choisis = aTraiter.filter((r) => selection[r.id]);
+                    const choisis = payables.filter((r) => selection[r.id]);
                     const total = choisis.reduce((s, r) => s + (r.montant ?? 0), 0);
                     if (!window.confirm(`Marquer ${choisis.length} retrait(s) comme payé(s), pour ${fcfa(total)} ? Faites-le seulement après l'envoi effectif.`)) return;
+                    const echecs: string[] = [];
                     for (const [i, r] of choisis.entries()) {
                       setPaiementLot(`${i + 1} / ${choisis.length}`);
-                      try { await appeler("deciderRetrait", { id: r.id, decision: "valider" }); } catch (e) { console.error(e); }
+                      try { await appeler("deciderRetrait", { id: r.id, decision: "valider" }); } catch (e) { echecs.push(`${r.nom || r.numero} (${fcfa(r.montant)}) : ${(e as Error).message}`); }
                     }
+                    setEchecsLot(echecs);
                     setPaiementLot("");
                     setSelection({});
                   }}
@@ -101,10 +106,13 @@ export default function Wallet() {
                   {paiementLot ? `Enregistrement ${paiementLot}…` : "Marquer la sélection payée"}
                 </button>
               </div>
+              {echecsLot.length > 0 && (
+                <div className="erreur">Non enregistrés, à vérifier un par un : {echecsLot.join(" · ")}</div>
+              )}
               <table>
                 <thead>
                   <tr>
-                    <th><input type="checkbox" aria-label="Tout sélectionner" checked={aTraiter.every((r) => selection[r.id])} onChange={(e) => setSelection(Object.fromEntries(aTraiter.map((r) => [r.id, e.target.checked])))} /></th>
+                    <th><input type="checkbox" aria-label="Tout sélectionner" checked={payables.length > 0 && payables.every((r) => selection[r.id])} onChange={(e) => setSelection(Object.fromEntries(payables.map((r) => [r.id, e.target.checked])))} /></th>
                     <th>Demandé le</th><th>Titulaire</th><th>Vers</th><th className="droite">Montant</th><th />
                   </tr>
                 </thead>
@@ -136,7 +144,8 @@ export default function Wallet() {
         <>
           <p className="discret">
             Clients qui ont payé une commande annulée, retournée ou déjà payée. Renvoyez l'argent depuis le compte
-            marchand, puis notez ici la référence de l'envoi.
+            marchand, puis notez ici la référence de l'envoi. Renvoyez toujours au numéro qui a payé, celui que montre la
+            transaction dans le compte marchand : le téléphone affiché ici a été saisi par le distributeur.
           </p>
           <Etat docs={rembourser.docs} erreur={rembourser.erreur} vide="Aucun client à rembourser." />
           {rembourser.docs && rembourser.docs.length > 0 && (
@@ -180,7 +189,7 @@ export default function Wallet() {
           <Etat docs={soldes} erreur={wallets.erreur} vide="Aucun wallet ouvert pour l'instant." />
           {soldes && soldes.length > 0 && (
             <table>
-              <thead><tr><th>Titulaire</th><th>Rôle</th><th>Pays</th><th className="droite">Disponible</th><th className="droite">Retrait en cours</th><th /></tr></thead>
+              <thead><tr><th>Titulaire</th><th>Rôle</th><th>Pays</th><th className="droite">Disponible</th><th className="droite">Retrait en cours</th><th className="droite">Doit à FBO+</th><th /></tr></thead>
               <tbody>{soldes.map((w) => <LigneSolde key={w.id} wallet={w} peutAjuster={role === "super_admin"} />)}</tbody>
             </table>
           )}
@@ -279,18 +288,19 @@ function LigneRetrait({ retrait, coche, onCoche }: { retrait: Doc; coche: boolea
   const { enCours, erreur, lancer } = useAction();
   return (
     <tr>
-      <td><input type="checkbox" aria-label={`Sélectionner le retrait de ${retrait.nom ?? ""}`} checked={coche} onChange={(e) => onCoche(e.target.checked)} /></td>
+      <td><input type="checkbox" aria-label={`Sélectionner le retrait de ${retrait.nom ?? ""}`} checked={coche && !retrait.gele} disabled={!!retrait.gele} onChange={(e) => onCoche(e.target.checked)} /></td>
       <td>{dateCourte(retrait.creeLe)}</td>
       <td>{retrait.nom || "—"} <span className="discret">· {LIBELLES_ROLES[retrait.role] ?? retrait.role}</span></td>
       <td>
         {retrait.operateur} · {retrait.numero}
+        {retrait.gele && <div className="alerte">Compte suspendu : n'envoyez pas ce retrait</div>}
         {retrait.nouveauNumero && <div className="alerte">Nouveau numéro : vérifiez qu'il appartient bien au titulaire</div>}
       </td>
       <td className="droite"><strong>{fcfa(retrait.montant)}</strong></td>
       <td className="droite">
         <button
           className="principal"
-          disabled={enCours}
+          disabled={enCours || !!retrait.gele}
           onClick={() => {
             if (window.confirm(`Payer ${fcfa(retrait.montant)} sur ${retrait.operateur} ${retrait.numero} ?`)) {
               lancer(() => appeler("deciderRetrait", { id: retrait.id, decision: "valider" }));
@@ -355,7 +365,7 @@ function LigneRemboursement({ remboursement: r }: { remboursement: Doc }) {
           className="principal"
           disabled={enCours}
           onClick={() => {
-            const reference = window.prompt(`Après avoir renvoyé ${fcfa(r.montant)} au client, indiquez la référence de l'envoi :`);
+            const reference = window.prompt(`Après avoir renvoyé ${fcfa(r.montant)} au numéro qui a payé, indiquez la référence de l'envoi :`);
             if (reference && reference.trim()) lancer(() => appeler("confirmerRemboursement", { id: r.id, reference }));
           }}
         >
@@ -376,6 +386,7 @@ function LigneSolde({ wallet, peutAjuster }: { wallet: Doc; peutAjuster: boolean
       <td>{wallet.pays ?? "—"}</td>
       <td className="droite"><strong>{fcfa(wallet.solde)}</strong></td>
       <td className="droite">{wallet.bloque ? fcfa(wallet.bloque) : "—"}</td>
+      <td className="droite">{wallet.dette ? fcfa(wallet.dette) : "—"}</td>
       <td className="droite">
         {peutAjuster && (
           <button

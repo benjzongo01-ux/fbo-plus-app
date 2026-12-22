@@ -2,10 +2,11 @@ import { CallableRequest, HttpsError } from "firebase-functions/v2/https";
 import { exigerPhoto } from "./fichiers.js";
 import { onAppel } from "./limites.js";
 import { besoinWallet, preparerMouvementWallet, preparerRepartition } from "./repartition.js";
+import { exigerDevise } from "./paiements.js";
 import { notifier } from "./notifications.js";
 import { inscrireRemboursement, payeParClient } from "./remboursements.js";
 import { DocumentReference, FieldValue, Timestamp, Transaction } from "firebase-admin/firestore";
-import { db, estPays, exigerConnexion, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
+import { db, estPays, exigerConnexion, exigerMemePays, exigerPasSoiMeme, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 
 export const ENTREPOT_DEFAUT = "principal";
 
@@ -416,6 +417,7 @@ export const creerCommande = onAppel("creerCommande", OPTIONS_APPEL, async (req)
 
     if (!estPays(d.pays)) throw new HttpsError("invalid-argument", "Choisissez le pays de la commande.");
     const pays = d.pays;
+    exigerDevise(pays, `Les commandes ne sont pas encore ouvertes pour : ${pays}.`);
     const tarifs = await tarifsDuPays(tx, pays);
     const entrepotId = await choisirEntrepot(tx, pays, demandes);
     const mode = lireMode(d.mode);
@@ -634,6 +636,7 @@ export const deciderDemande = onAppel("deciderDemande", OPTIONS_APPEL, async (re
     const commande = (await tx.get(ref)).data();
     if (!commande) throw new HttpsError("not-found", "Commande introuvable.");
     exigerMemePays(req, commande.pays);
+    exigerPasSoiMeme(uid, commande.fboId);
     const demande = commande.demande;
     if (!demande || demande.statut !== "en_attente") throw new HttpsError("failed-precondition", "Aucune demande en attente.");
     if (!accepter) {
@@ -662,6 +665,35 @@ export const deciderDemande = onAppel("deciderDemande", OPTIONS_APPEL, async (re
   ).catch(() => {});
   return { statut: resultat.statut };
 });
+
+/**
+ * Frais de transport fixés ou corrigés par le centre. Quand le distributeur les prend à sa charge, la
+ * différence avec ce qui a été réservé à la commande est prise (ou rendue) sur son wallet tout de suite :
+ * sinon des frais plus élevés que prévu deviendraient une dette, le colis déjà parti.
+ */
+async function preparerFrais(tx: Transaction, ref: DocumentReference, commande: FirebaseFirestore.DocumentData, frais: number, uid: string) {
+  const montants = calculerMontants(commande.lignes, commande.remiseGrade, commande.reduction, frais, commande.mode, commande.clientPaieLivraison !== false);
+  const champs = { ...montants, fraisAFixer: false, ...(commande.mode === "expedition" ? { "expedition.frais": frais } : {}) };
+  if (montants.clientPaieLivraison) return { champs, ecrire: () => {} };
+  const besoin = await besoinWallet(tx, {
+    mode: commande.mode, pays: commande.pays || PAYS_DEFAUT, remise: commande.remiseGrade, lignes: commande.lignes,
+    prixClient: montants.prixClient, clientPaieLivraison: false, fraisEstime: frais, fraisValidation: 0,
+  });
+  const ancien = prisSurWallet(commande);
+  const ajuster = await preparerMouvementWallet(tx, String(commande.fboId), ancien, besoin.montant, {
+    type: "complement",
+    libelle: `Frais de transport fixés, ${commande.titre ?? ""}`.trim(),
+    reference: ref.id,
+    manque: (m) => `Le distributeur paie le transport, mais il lui manque ${m} FCFA dans son wallet : demandez-lui de le recharger.`,
+  }, uid);
+  return {
+    champs: { ...champs, complementWallet: besoin.montant },
+    ecrire: () => {
+      ajuster();
+      comptesWallet(tx, commande.pays, commande.mode, besoin.montant - ancien, 0, 0, 1);
+    },
+  };
+}
 
 /** Champs d'une commande liés au wallet du distributeur. */
 function argentWallet(mode: string, besoin: { montant: number; reserve: number; estimation: number }, fraisValidation: number, uid: string) {
@@ -852,7 +884,7 @@ export const avancerCommande = onAppel("avancerCommande", OPTIONS_APPEL, async (
       throw new HttpsError("permission-denied", "Action non autorisée pour ce rôle.");
     }
     // Contrôle qualité obligatoire avant « prête » : bons produits, bonnes quantités, dates, emballage.
-    let fraisFixes: Record<string, unknown> | undefined;
+    let fraisFixes: Awaited<ReturnType<typeof preparerFrais>> | undefined;
     if (transition.vers === "confirmee" && commande.fraisAFixer) {
       exigerTotalNonVerrouille(commande);
       const saisis = (req.data as Record<string, unknown> | null)?.frais;
@@ -871,14 +903,11 @@ export const avancerCommande = onAppel("avancerCommande", OPTIONS_APPEL, async (
         }
         frais = fraisDansFourchette(saisis, tarifs);
       }
-      fraisFixes = {
-        ...calculerMontants(commande.lignes, commande.remiseGrade, commande.reduction, frais, commande.mode, commande.clientPaieLivraison !== false),
-        ...(commande.mode === "expedition" ? { "expedition.frais": frais } : {}),
-        fraisAFixer: false,
-      };
+      fraisFixes = await preparerFrais(tx, ref, commande, frais, uid);
     }
+    fraisFixes?.ecrire();
     tx.update(ref, {
-      ...(fraisFixes ?? {}),
+      ...(fraisFixes?.champs ?? {}),
       statut: transition.vers,
       historiqueStatuts: FieldValue.arrayUnion(etapeHistorique(transition.vers, uid)),
       updatedAt: FieldValue.serverTimestamp(),
@@ -1172,13 +1201,9 @@ export const fixerFraisExpedition = onAppel("fixerFraisExpedition", OPTIONS_APPE
     }
     exigerTotalNonVerrouille(commande);
     if (commande.mode === "livraison") fraisDansFourchette(frais, await tarifsDuPays(tx, commande.pays));
-    const montants = calculerMontants(commande.lignes, commande.remiseGrade, commande.reduction, frais, commande.mode, commande.clientPaieLivraison !== false);
-    tx.update(ref, {
-      ...montants,
-      fraisAFixer: false,
-      ...(commande.mode === "expedition" ? { "expedition.frais": frais } : {}),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    const { champs, ecrire } = await preparerFrais(tx, ref, commande, frais, uid);
+    ecrire();
+    tx.update(ref, { ...champs, updatedAt: FieldValue.serverTimestamp() });
   });
 
   await journaliser("frais_expedition", uid, id, { frais });

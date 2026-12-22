@@ -1089,6 +1089,7 @@ describe("suppression de compte", () => {
       "functions/permission-denied",
     );
     expect(await codeErreur(sa.appeler("supprimerCompte", { uid: sa.uid }))).toBe("functions/permission-denied");
+    await u.appeler("annulerCommande", { id, motif: "Départ" });
     await sa.appeler("supprimerCompte", { uid: u.uid });
 
     expect((await adminDb().doc("customers/a-effacer").get()).exists).toBe(false);

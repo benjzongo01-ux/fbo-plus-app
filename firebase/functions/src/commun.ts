@@ -80,6 +80,13 @@ export function exigerMemePays(req: CallableRequest<unknown>, pays: unknown): vo
   }
 }
 
+/** Un membre du personnel a pu être distributeur ou livreur avant : il ne décide pas pour son propre argent. */
+export function exigerPasSoiMeme(uid: string, ...interesses: unknown[]): void {
+  if (interesses.includes(uid)) {
+    throw new HttpsError("permission-denied", "Cet argent vous concerne : un autre membre de l'administration doit décider.");
+  }
+}
+
 export function estRole(valeur: unknown): valeur is Role {
   return typeof valeur === "string" && (ROLES as readonly string[]).includes(valeur);
 }

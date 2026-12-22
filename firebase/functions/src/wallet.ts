@@ -1,6 +1,6 @@
 import { FieldValue, Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
-import { db, exigerAdmin, exigerConnexion, exigerMemePays, exigerSuperAdmin, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
+import { db, exigerAdmin, exigerConnexion, exigerMemePays, exigerPasSoiMeme, exigerSuperAdmin, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
 import type { Agregateur } from "./agregateur.js";
 import { creerIntention, exigerAgregateur, exigerDevise, lienDe, nouvelleReference, ouvrirPaiement } from "./paiements.js";
@@ -250,6 +250,7 @@ export async function creerDepot(uid: string, role: unknown, d: Record<string, u
     const deja = (await tx.get(ref)).data();
     if (deja) return { cree: false, statut: String(deja.statut), fournisseur: deja.fournisseur, reference: deja.reference, operateur: "", numero: "" };
     const qui = await titulaire(tx, uid, role);
+    exigerDevise(qui.pays);
     const r = await reglages(tx);
     const montant = montantPositif(d.montant);
     if (montant < r.depotMin || montant > r.depotMax) {
@@ -334,6 +335,7 @@ export const demanderRetrait = onAppel("demanderRetrait", OPTIONS_PIN, async (re
     const deja = await tx.get(ref);
     if (deja.exists) return { id: ref.id, statut: deja.data()!.statut };
     const qui = await titulaire(tx, uid, req.auth?.token.role);
+    exigerDevise(qui.pays, "Les retraits ne sont pas encore ouverts dans ce pays.");
     const r = await reglages(tx);
     const wallet = await lireWallet(tx, uid);
     // Retraits des 24 dernières heures lus dans la transaction : deux demandes simultanées
@@ -344,8 +346,10 @@ export const demanderRetrait = onAppel("demanderRetrait", OPTIONS_PIN, async (re
     if (montant < r.retraitMin || montant > r.retraitMax) {
       throw new HttpsError("invalid-argument", `Retrait entre ${fcfa(r.retraitMin)} et ${fcfa(r.retraitMax)}.`);
     }
-    if (montant > wallet.solde) {
-      throw new HttpsError("failed-precondition", `Solde insuffisant : ${fcfa(wallet.solde)} disponibles.`);
+    // Ce que le titulaire doit encore à FBO+ ne se retire pas.
+    const retirable = Math.max(wallet.solde - wallet.dette, 0);
+    if (montant > retirable) {
+      throw new HttpsError("failed-precondition", `Solde insuffisant : ${fcfa(retirable)} disponibles.`);
     }
     if (dejaRetire + montant > r.retraitMaxJour) {
       throw new HttpsError("failed-precondition", `Plafond de ${fcfa(r.retraitMaxJour)} de retraits par 24 heures.`);
@@ -393,11 +397,15 @@ export const deciderRetrait = onAppel("deciderRetrait", OPTIONS_APPEL, async (re
     const retrait = (await tx.get(ref)).data();
     if (!retrait) throw new HttpsError("not-found", "Demande de retrait introuvable.");
     exigerMemePays(req, retrait.pays);
+    exigerPasSoiMeme(admin.uid, retrait.uid);
     if (retrait.statut !== "en_attente") throw new HttpsError("failed-precondition", "Cette demande a déjà été traitée.");
     const uid = String(retrait.uid);
     const montant = Number(retrait.montant);
     const wallet = await lireWallet(tx, uid);
     const mouvement = db.doc(`wallets/${uid}/mouvements/${retrait.mouvementId}`);
+    if (valider && (await tx.get(db.doc(`users/${uid}`))).data()?.statut === "suspendu") {
+      throw new HttpsError("failed-precondition", "Ce compte est suspendu : n'envoyez pas ce retrait. Refusez-le, ou attendez que le compte soit réactivé.");
+    }
 
     if (valider) {
       // Versement simulé tant que l'agrégateur n'est pas branché : payé aussitôt.
@@ -407,11 +415,15 @@ export const deciderRetrait = onAppel("deciderRetrait", OPTIONS_APPEL, async (re
       return "paye";
     }
     tx.update(mouvement, { statut: "refuse" });
+    // Une dette née pendant l'attente se règle d'abord, comme pour toute entrée d'argent.
+    const regle = Math.min(wallet.dette, montant);
     inscrire(tx, uid, wallet, null, {
-      delta: montant,
+      delta: montant - regle,
       deltaBloque: -montant,
+      deltaDette: -regle,
+      montantAffiche: montant,
       type: "remboursement",
-      libelle: "Retrait refusé : montant rendu",
+      libelle: regle > 0 ? `Retrait refusé : montant rendu (dont ${fcfa(regle)} pour régler la dette)` : "Retrait refusé : montant rendu",
       reference: ref.id,
       statut: "termine",
       auteurId: admin.uid,

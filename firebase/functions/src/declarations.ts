@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
-import { db, exigerConnexion, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
+import { db, exigerConnexion, exigerMemePays, exigerPasSoiMeme, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { exigerPhoto } from "./fichiers.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
+import { exigerDevise } from "./paiements.js";
 import { inscrireRemboursement } from "./remboursements.js";
 import { preparerRepartition } from "./repartition.js";
 import { identiteDe, lireWallet, mouvementSysteme, operateurDuPays } from "./wallet.js";
@@ -84,6 +85,8 @@ export const declarerPaiement = onAppel("declarerPaiement", OPTIONS_APPEL, async
       const estDistributeur = role === "fbo" && commande.fboId === uid;
       if (!estLivreur && !estDistributeur) throw new HttpsError("permission-denied", "Cette commande ne vous concerne pas.");
       if (commande.mode === "validation") throw new HttpsError("failed-precondition", "Une validation se paie avec le wallet.");
+      // Vente recopiée du téléphone : déjà conclue, et son montant n'a jamais été vérifié.
+      if (commande.source === "import_local") throw new HttpsError("failed-precondition", "Cette ancienne vente est déjà conclue.");
       if (["annulee", "retournee"].includes(commande.statut)) throw new HttpsError("failed-precondition", "Commande annulée ou retournée.");
       if (["a_verifier", "confirme"].includes(commande.paiement?.statut)) {
         throw new HttpsError("failed-precondition", "Un paiement est déjà déclaré pour cette commande.");
@@ -115,6 +118,7 @@ export const declarerPaiement = onAppel("declarerPaiement", OPTIONS_APPEL, async
       }
       fboId = uid;
     }
+    exigerDevise(pays);
     const operateur = operateurDuPays(d.operateur, pays);
     const verrou = db.doc(`referencesPaiement/${cleVerrou(operateur, reference)}`);
     if ((await tx.get(verrou)).exists) {
@@ -170,6 +174,7 @@ export const deciderDeclaration = onAppel("deciderDeclaration", OPTIONS_APPEL, a
     const declaration = (await tx.get(ref)).data();
     if (!declaration) throw new HttpsError("not-found", "Déclaration introuvable.");
     exigerMemePays(req, declaration.pays);
+    exigerPasSoiMeme(uid, declaration.uid, declaration.fboId);
     if (declaration.statut !== "en_attente") throw new HttpsError("failed-precondition", "Ce paiement a déjà été traité.");
     const refCommande = declaration.commandeId ? db.doc(`orders/${declaration.commandeId}`) : null;
     const refLivraison = declaration.commandeId ? db.doc(`deliveries/${declaration.commandeId}`) : null;

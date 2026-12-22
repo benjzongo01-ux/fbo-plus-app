@@ -2,7 +2,7 @@ import { FieldValue, Transaction } from "firebase-admin/firestore";
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { exigerRole } from "./commandes.js";
-import { db, exigerMemePays, journaliser, MAX_INSTANCES, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
+import { db, exigerMemePays, exigerPasSoiMeme, journaliser, MAX_INSTANCES, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
 import { annoncerRegularisation, preparerRegularisation } from "./repartition.js";
@@ -172,6 +172,7 @@ export const validerLotSiege = onAppel("validerLotSiege", OPTIONS_APPEL, async (
     const lot = (await tx.get(ref)).data();
     if (!lot) throw new HttpsError("not-found", "Lot introuvable.");
     exigerMemePays(req, lot.pays);
+    exigerPasSoiMeme(uid, lot.fboId);
     if (!["a_valider", "au_siege"].includes(lot.statut)) throw new HttpsError("failed-precondition", "Ce lot est déjà validé.");
     // Le reçu doit appartenir à ce lot, dans son pays (pas celui d'un autre lot ou d'un autre pays).
     if (recuDemande !== null && !recuDemande.startsWith(`recus/${lot.pays}/${id}/`)) {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { FieldValue, type DocumentData, type Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
-import { db, exigerAdmin, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
+import { db, exigerAdmin, exigerMemePays, exigerPasSoiMeme, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
 
@@ -56,6 +56,7 @@ export const confirmerRemboursement = onAppel("confirmerRemboursement", OPTIONS_
     const r = (await tx.get(ref)).data();
     if (!r) throw new HttpsError("not-found", "Remboursement introuvable.");
     exigerMemePays(req, r.pays);
+    exigerPasSoiMeme(admin.uid, r.fboId);
     if (r.statut !== "a_rembourser") throw new HttpsError("failed-precondition", "Ce remboursement est déjà fait.");
     const refCommande = db.doc(`orders/${r.commandeId}`);
     const commande = (await tx.get(refCommande)).data();

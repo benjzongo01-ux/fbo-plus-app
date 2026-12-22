@@ -2,7 +2,7 @@ import type { Agregateur } from "./agregateur.js";
 import { DocumentReference, FieldValue, Transaction } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { HttpsError } from "firebase-functions/v2/https";
-import { db, exigerMemePays, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
+import { db, exigerMemePays, exigerPasSoiMeme, journaliser, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
 import { notifier } from "./notifications.js";
 import { inscrireRemboursement } from "./remboursements.js";
@@ -341,6 +341,7 @@ export const confirmerRemiseEspeces = onAppel("confirmerRemiseEspeces", OPTIONS_
     if (!livraison) throw new HttpsError("not-found", "Livraison introuvable.");
     const commande = (await tx.get(refCommande)).data()!;
     exigerMemePays(req, commande.pays);
+    exigerPasSoiMeme(uid, livraison.livreurId, commande.fboId);
     if (livraison.statut !== "livree" || livraison.encaissement !== "especes") {
       throw new HttpsError("failed-precondition", "Aucune espèce à remettre pour cette livraison.");
     }

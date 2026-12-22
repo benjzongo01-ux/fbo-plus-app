@@ -37,9 +37,13 @@ export function exigerAgregateur(message: string): Agregateur {
   return AGREGATEUR;
 }
 
-export function exigerDevise(pays: string): string {
+/**
+ * Refuse les pays dont la monnaie n'est pas réglée. Prix et wallets sont en francs CFA : sans ce refus,
+ * 100 000 francs guinéens déposés deviendraient 100 000 francs CFA, qui en valent bien plus.
+ */
+export function exigerDevise(pays: string, message = "Les paiements ne sont pas encore ouverts dans ce pays."): string {
   const devise = deviseDe(pays);
-  if (!devise) throw new HttpsError("unavailable", "Le paiement mobile n'est pas encore ouvert dans ce pays.");
+  if (!devise) throw new HttpsError("unavailable", message);
   return devise;
 }
 
