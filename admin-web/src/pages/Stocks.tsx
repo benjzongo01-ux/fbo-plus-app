@@ -42,7 +42,7 @@ export default function Stocks() {
     <>
       <h1>Stocks</h1>
       <Retours />
-      <div className="filtres">
+      <div className="filtres marge">
         <select aria-label="Entrepôt" value={entrepotId} onChange={(e) => setEntrepotId(e.target.value)}>
           {entrepots?.map((w) => <option key={w.id} value={w.id}>{w.nom}{superAdmin ? ` (${w.pays})` : ""}</option>)}
         </select>
@@ -87,7 +87,7 @@ function Retours() {
   if (!docs?.length) return null;
   const noms = new Map(livreurs?.map((l) => [l.id, [l.prenom, l.nom].filter(Boolean).join(" ")]));
   return (
-    <section className="carte marge">
+    <section className="carte">
       <h2>Retours à recevoir</h2>
       <p className="discret">Comptez les produits rapportés avant de confirmer. Jusque-là, ils restent réservés.</p>
       <table>
