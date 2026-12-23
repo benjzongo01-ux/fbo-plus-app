@@ -185,6 +185,18 @@ Mode maintenance (`parametres/maintenance`, réglé par `definirMaintenance`) :
 - **Android** : sauvegarde Google coupée pour FBO+, écrans PIN, wallet et identité protégés des captures (versions publiées), copie hors ligne effacée au démarrage qui suit une déconnexion.
 - **Limites acceptées** : pas de PIN pour le retrait d'un livreur (nouveau numéro signalé à l'administration) ; un attaquant avec beaucoup d'adresses IP peut encore saturer les codes d'une adresse email (Google reste possible).
 
+## Quatrième contrôle de sécurité (2026-12-23, à la demande de l'utilisateur)
+
+- **Retours** : signaler un retour ne remet plus les produits en vente. Ils restent réservés (`retourRecu: false`) jusqu'à ce que le gestionnaire de stock ou l'administrateur du pays confirme dans Admin > Stocks > Retours à recevoir (`confirmerRetour`) : reçus, ou abîmés/manquants (sortis du stock, motif obligatoire). Le livreur voit « Produits à rapporter à l'entrepôt ».
+- **Plafond des livreurs** : les paiements mobiles déclarés par le livreur et pas encore vérifiés (`mobileAVerifier`) comptent avec ses espèces. L'administration doit donc vérifier les paiements régulièrement, sinon un livreur honnête peut être bloqué.
+- **Livreur qui change de pays, de rôle, ou supprimé** : refusé aussi avec un paiement à vérifier ou des produits à rendre (`livraisonNonSoldee`).
+- **Réserve de validation par pays** : les ventes d'un distributeur dans deux pays ne se mélangent plus dans le même lot (`cleReserve`).
+- **Connexion par code email** : à la première preuve de l'adresse, un compte Google, un numéro ou un téléphone attachés avant par un tiers sont retirés, en plus du mot de passe.
+- **Identité des livreurs** : photos jamais remplacées, nom figé une fois l'identité vérifiée, et un dossier renvoyé pendant la lecture doit être relu avant décision.
+- **Saisies piégées** : lignes de reçu limitées à 200 caractères (une ligne immense figeait le serveur) ; un pays inventé dans un profil revient au pays par défaut du wallet.
+- Dépendances : aucune vulnérabilité connue (`npm audit`) ; aucun secret trouvé dans l'historique Git.
+- Tests : `firebase/tests/controle4.test.ts` et `regles.test.ts` (chaque attaque passait avant sa correction).
+
 ## Troisième contrôle de sécurité : livreurs, connexion, applications (2026-12-22, à la demande de l'utilisateur)
 
 - **PIN des livreurs** : obligatoire à chaque retrait, comme les distributeurs. FBO+ Delivery le fait créer juste après la connexion ; Wallet > Retirer permet de le changer ou de le remplacer s'il est oublié (24 h sans retrait).

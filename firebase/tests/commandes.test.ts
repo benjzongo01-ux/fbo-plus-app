@@ -335,6 +335,7 @@ describe("cycle complet jusqu'à la livraison", () => {
     await livreur.appeler("demarrerLivraison", { id });
     await livreur.appeler("signalerRetour", { id, motif: "Client absent" });
     expect((await commande(id)).statut).toBe("retournee");
+    await (await compte("gestionnaire_stock")).appeler("confirmerRetour", { id });
     expect(await stock()).toMatchObject({ disponible: 10, reserve: 0 });
   });
 

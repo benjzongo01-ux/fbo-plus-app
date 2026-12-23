@@ -46,7 +46,7 @@ export const AGREGATEUR: Agregateur | null = null;
 
 /** Le franc guinéen n'est pas le franc CFA : la Guinée reste fermée tant que ses prix ne sont pas réglés. */
 const DEVISES: Record<string, string> = { "Burkina Faso": "XOF", "Côte d'Ivoire": "XOF", "Sénégal": "XOF" };
-export const deviseDe = (pays: string): string | null => DEVISES[pays] ?? null;
+export const deviseDe = (pays: string): string | null => (Object.hasOwn(DEVISES, pays) ? DEVISES[pays] : null);
 
 /** Lien de paiement accepté : HTTPS, sur un domaine de l'agrégateur, sans identifiants ni port caché. */
 export function lienSur(lien: unknown, domaines: readonly string[]): boolean {

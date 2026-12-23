@@ -577,3 +577,20 @@ describe("paiements à la livraison et comptes de la plateforme", () => {
     await assertFails(updateDoc(doc(db("fbo1", "fbo"), "orders/o1"), { total: 1 }));
   });
 });
+
+describe("identité d'un livreur (quatrième contrôle)", () => {
+  it("il ne remplace pas une photo de sa pièce déjà envoyée", async () => {
+    const liv = stockage("liv1", "livreur");
+    await assertSucceeds(uploadBytes(ref(liv, "kyc/liv1/recto-1.png"), image, meta));
+    await assertFails(uploadBytes(ref(liv, "kyc/liv1/recto-1.png"), image, meta));
+  });
+
+  it("une fois son identité vérifiée, il ne change plus de nom", async () => {
+    const profil = doc(db("liv1", "livreur"), "users/liv1");
+    await assertSucceeds(updateDoc(profil, { nom: "Issa" }));
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "users/liv1"), { kyc: { statut: "valide" } }));
+    await assertFails(updateDoc(profil, { nom: "Un autre" }));
+    await assertFails(updateDoc(profil, { prenom: "Un autre" }));
+    await assertSucceeds(updateDoc(profil, { ville: "Bobo" }));
+  });
+});

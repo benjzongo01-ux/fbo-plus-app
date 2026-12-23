@@ -325,9 +325,19 @@ async function preparerReservations(tx: Transaction, entrepot: string, ecarts: M
 /** Espèces des clients qu'un livreur peut garder avant de les remettre : au-delà, plus de nouvelle mission. */
 export const plafondEspeces = (tarifs: FirebaseFirestore.DocumentData | undefined) => Number(tarifs?.plafondEspeces ?? 200_000);
 
-/** Ce qu'il a encaissé en main propre et pas encore remis. */
-export const especesNonRemises = (livraisons: FirebaseFirestore.DocumentData[]) =>
-  livraisons.filter((l) => l.especesRemises === false).reduce((s, l) => s + Number(l.montantEncaisse ?? 0), 0);
+/**
+ * Ce qu'il a encaissé en main propre et pas encore remis, plus les paiements mobiles qu'il a déclarés
+ * lui-même et que personne n'a encore vérifiés : sinon de fausses références cacheraient des espèces gardées.
+ */
+export const argentAControler = (livraisons: FirebaseFirestore.DocumentData[]) =>
+  livraisons.reduce(
+    (s, l) => s + (l.especesRemises === false ? Number(l.montantEncaisse ?? 0) : l.mobileAVerifier === true ? Number(l.montantAEncaisser ?? 0) : 0),
+    0,
+  );
+
+/** Mission pas finie, argent ou produits encore entre les mains du livreur. */
+export const livraisonNonSoldee = (l: FirebaseFirestore.DocumentData) =>
+  ["assignee", "en_livraison"].includes(l.statut) || l.especesRemises === false || l.mobileAVerifier === true || l.retourRecu === false;
 
 /**
  * Frais de livraison et commission du livreur : chaque pays a les siens (tarifsPays/{pays}).
@@ -960,12 +970,14 @@ export async function affecterLivreur(
   }
 
   const tarifs = await tarifsDuPays(tx, commande.pays);
-  const gardees = await tx.get(db.collection("deliveries").where("livreurId", "==", livreurId).where("especesRemises", "==", false));
-  const especes = especesNonRemises(gardees.docs.map((g) => g.data()));
+  const siennes = db.collection("deliveries").where("livreurId", "==", livreurId);
+  const gardees = await tx.get(siennes.where("especesRemises", "==", false));
+  const aVerifier = await tx.get(siennes.where("mobileAVerifier", "==", true));
+  const especes = argentAControler([...gardees.docs, ...aVerifier.docs].map((g) => g.data()));
   if (especes > tarifs.plafondEspeces) {
     throw new HttpsError(
       "failed-precondition",
-      `Ce livreur garde déjà ${especes} FCFA d'espèces : il doit les remettre avant une nouvelle mission.`,
+      `Ce livreur a déjà ${especes} FCFA d'espèces à remettre ou de paiements mobiles à vérifier : réglez-les avant une nouvelle mission.`,
     );
   }
   tx.update(ref, {
@@ -1109,6 +1121,8 @@ export const terminerLivraison = onAppel("terminerLivraison", OPTIONS_APPEL, asy
       encaissement: payeMobile ? "mobile_money" : "especes",
       // Espèces : réparties quand l'administration confirme les avoir reçues du livreur.
       especesRemises: payeMobile ? null : false,
+      // Déclaré par le livreur, pas encore vérifié : compte dans son plafond jusqu'à la décision.
+      mobileAVerifier: payeMobile && statutPaiement === "a_verifier",
       preuvePhoto,
       signature,
       livreeAt: FieldValue.serverTimestamp(),
@@ -1144,7 +1158,6 @@ export const signalerRetour = onAppel("signalerRetour", OPTIONS_APPEL, async (re
       throw new HttpsError("failed-precondition", "Cette mission n'est pas en cours.");
     }
     const commande = (await tx.get(refCommande)).data()!;
-    const liberer = await libererStock(tx, commande);
     // Rien n'a été vendu : le complément pris sur le wallet du distributeur lui revient.
     const pris = commande.rembourse ? 0 : prisSurWallet(commande);
     const rendre = await preparerMouvementWallet(tx, String(commande.fboId), pris, 0, {
@@ -1153,12 +1166,13 @@ export const signalerRetour = onAppel("signalerRetour", OPTIONS_APPEL, async (re
       reference: id,
       manque: () => "",
     }, uid);
-    liberer(uid, id);
     rendre();
     comptesWallet(tx, commande.pays, commande.mode, pris, 0, 0, -1);
     tx.update(refLivraison, {
       statut: "retournee",
       motifRetour: motif,
+      // Les produits sont encore chez le livreur : ils restent réservés jusqu'à ce que l'entrepôt les reçoive.
+      retourRecu: false,
       updatedAt: FieldValue.serverTimestamp(),
     });
     tx.update(refCommande, {
@@ -1176,11 +1190,50 @@ export const signalerRetour = onAppel("signalerRetour", OPTIONS_APPEL, async (re
 });
 
 /**
+ * L'entrepôt a reçu les produits d'une commande retournée : ils redeviennent disponibles. Abîmés ou jamais
+ * rendus (`perdus`, avec un motif), ils sortent du stock. Le livreur ne peut pas le confirmer lui-même.
+ */
+export const confirmerRetour = onAppel("confirmerRetour", OPTIONS_APPEL, async (req) => {
+  const uid = exigerRole(req, ["gestionnaire_stock", ...ROLES_ADMIN]);
+  const d = (req.data ?? {}) as Record<string, unknown>;
+  const id = texte(d.id, 200);
+  const perdus = d.perdus === true;
+  const motif = texte(d.motif);
+  if (perdus && !motif) throw new HttpsError("invalid-argument", "Indiquez pourquoi les produits ne reviennent pas en stock.");
+  const refLivraison = db.doc(`deliveries/${id}`);
+
+  const livreurId = await db.runTransaction(async (tx) => {
+    const livraison = (await tx.get(refLivraison)).data();
+    const commande = (await tx.get(db.doc(`orders/${id}`))).data();
+    if (!livraison || !commande) throw new HttpsError("not-found", "Livraison introuvable.");
+    exigerMemePays(req, commande.pays);
+    exigerPasSoiMeme(uid, livraison.livreurId);
+    if (livraison.statut !== "retournee" || livraison.retourRecu !== false) {
+      throw new HttpsError("failed-precondition", "Aucun produit à recevoir pour cette livraison.");
+    }
+    if (perdus) await sortirStock(tx, commande, id, uid, motif);
+    else (await libererStock(tx, commande))(uid, id);
+    tx.update(refLivraison, {
+      retourRecu: true,
+      retourPerdu: perdus,
+      ...(motif ? { retourMotif: motif } : {}),
+      retourRecuPar: uid,
+      retourRecuLe: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return String(livraison.livreurId);
+  });
+
+  await journaliser(perdus ? "retour_perdu" : "retour_recu", uid, id, { livreurId, ...(motif ? { motif } : {}) });
+  return { id };
+});
+
+/**
  * Clôture d'une commande sans livraison : l'achat est validé sur l'ID Forever du bénéficiaire
  * et le produit quitte l'entrepôt.
  */
 /** Le stock réservé quitte définitivement l'entrepôt. Lectures d'abord, écritures ensuite. */
-async function sortirStock(tx: Transaction, commande: FirebaseFirestore.DocumentData, id: string, uid: string) {
+async function sortirStock(tx: Transaction, commande: FirebaseFirestore.DocumentData, id: string, uid: string, motif = "") {
   const lignes = commande.lignes as LigneCommande[];
   const stocks = await tx.getAll(...lignes.map((l) => db.doc(`stock/${commande.entrepotId}_${l.produitId}`)));
   lignes.forEach((l, i) => {
@@ -1191,6 +1244,7 @@ async function sortirStock(tx: Transaction, commande: FirebaseFirestore.Document
       produitId: l.produitId,
       quantite: l.quantite,
       commandeId: id,
+      ...(motif ? { motif } : {}),
       auteurId: uid,
       date: FieldValue.serverTimestamp(),
     });

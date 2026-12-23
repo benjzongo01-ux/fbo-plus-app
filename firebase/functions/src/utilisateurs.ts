@@ -15,7 +15,7 @@ import {
   journaliser,
   OPTIONS_APPEL,
 } from "./commun.js";
-import { REMISES } from "./commandes.js";
+import { livraisonNonSoldee, REMISES } from "./commandes.js";
 import { DUREE_MAX_MINUTES, MESSAGE_PAR_DEFAUT, oublierCacheMaintenance, REF_MAINTENANCE } from "./maintenance.js";
 
 const cleEmail = (email: string) => email.trim().toLowerCase();
@@ -23,10 +23,10 @@ const cleEmail = (email: string) => email.trim().toLowerCase();
 /** Un livreur qui change de pays ou de métier finit d'abord ses missions : elles appartiennent à l'ancien pays. */
 async function exigerMissionsTerminees(uid: string) {
   const livraisons = await db.collection("deliveries").where("livreurId", "==", uid).get();
-  if (livraisons.docs.map((d) => d.data()).some((l) => ["assignee", "en_livraison"].includes(l.statut) || l.especesRemises === false)) {
+  if (livraisons.docs.some((d) => livraisonNonSoldee(d.data()))) {
     throw new HttpsError(
       "failed-precondition",
-      "Ce livreur a une livraison en cours ou des espèces à remettre dans son pays actuel. Terminez-les d'abord.",
+      "Ce livreur a une livraison en cours, de l'argent à remettre ou à vérifier, ou des produits à rendre dans son pays actuel. Terminez-les d'abord.",
     );
   }
 }
@@ -252,8 +252,8 @@ async function resteARegler(uid: string): Promise<string | null> {
     ["nouvelle", "confirmee", "en_preparation", "prete", "assignee", "en_livraison"].includes(c.statut) ||
     (c.statut === "livree" && c.mode && !c.repartition));
   if (enCours) return "une commande est en cours ou son argent n'est pas encore arrivé";
-  if (livraisons.docs.map((d) => d.data()).some((l) => ["assignee", "en_livraison"].includes(l.statut) || l.especesRemises === false)) {
-    return "une livraison est en cours ou des espèces ne sont pas encore remises";
+  if (livraisons.docs.some((d) => livraisonNonSoldee(d.data()))) {
+    return "une livraison est en cours, ou de l'argent ou des produits ne sont pas encore rendus";
   }
   return null;
 }

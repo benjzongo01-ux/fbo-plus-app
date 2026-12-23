@@ -1,6 +1,6 @@
-import { addDoc, collection } from "firebase/firestore";
+import { addDoc, collection, where } from "firebase/firestore";
 import { useState, type FormEvent } from "react";
-import { Etat, filtrePays, PAYS, useAction, useCollection, type Doc } from "../commun";
+import { dateCourte, Etat, filtrePays, PAYS, useAction, useCollection, type Doc } from "../commun";
 import { appeler, db } from "../firebase";
 import { useSession } from "../session";
 
@@ -41,6 +41,7 @@ export default function Stocks() {
   return (
     <>
       <h1>Stocks</h1>
+      <Retours />
       <div className="filtres">
         <select aria-label="Entrepôt" value={entrepotId} onChange={(e) => setEntrepotId(e.target.value)}>
           {entrepots?.map((w) => <option key={w.id} value={w.id}>{w.nom}{superAdmin ? ` (${w.pays})` : ""}</option>)}
@@ -74,6 +75,63 @@ export default function Stocks() {
         </form>
       )}
     </>
+  );
+}
+
+/** Produits rapportés par les livreurs : ils ne reviennent en vente qu'une fois reçus ici. */
+function Retours() {
+  const { role, pays } = useSession();
+  const { docs, erreur } = useCollection("deliveries", ...filtrePays(role, pays), where("retourRecu", "==", false));
+  const { docs: livreurs } = useCollection("users", ...filtrePays(role, pays), where("role", "==", "livreur"));
+  if (erreur) return <p className="erreur">{erreur}</p>;
+  if (!docs?.length) return null;
+  const noms = new Map(livreurs?.map((l) => [l.id, [l.prenom, l.nom].filter(Boolean).join(" ")]));
+  return (
+    <section className="carte marge">
+      <h2>Retours à recevoir</h2>
+      <p className="discret">Comptez les produits rapportés avant de confirmer. Jusque-là, ils restent réservés.</p>
+      <table>
+        <thead><tr><th>Date</th><th>Livreur</th><th>Produits</th><th>Motif</th><th></th></tr></thead>
+        <tbody>{docs.map((d) => <LigneRetour key={d.id} livraison={d} livreur={noms.get(d.livreurId) || "—"} />)}</tbody>
+      </table>
+    </section>
+  );
+}
+
+function LigneRetour({ livraison, livreur }: { livraison: Doc; livreur: string }) {
+  const { enCours, erreur, lancer } = useAction();
+  const produits = (livraison.lignes ?? []).map((l: { quantite: number; nom: string }) => `${l.quantite} × ${l.nom}`).join(", ");
+  return (
+    <tr>
+      <td>{dateCourte(livraison.updatedAt)}</td>
+      <td>{livreur}</td>
+      <td>{produits}</td>
+      <td>{livraison.motifRetour}</td>
+      <td className="droite">
+        <div className="actions serre">
+          <button
+            className="principal"
+            disabled={enCours}
+            onClick={() => {
+              if (window.confirm(`Confirmer avoir reçu, en bon état : ${produits} ?`)) lancer(() => appeler("confirmerRetour", { id: livraison.id }));
+            }}
+          >
+            Produits reçus
+          </button>
+          <button
+            className="danger"
+            disabled={enCours}
+            onClick={() => {
+              const motif = window.prompt("Pourquoi ces produits ne reviennent-ils pas en stock ? Ils seront retirés du stock.", "Produits abîmés");
+              if (motif?.trim()) lancer(() => appeler("confirmerRetour", { id: livraison.id, perdus: true, motif }));
+            }}
+          >
+            Abîmés ou manquants
+          </button>
+        </div>
+        {erreur && <div className="erreur">{erreur}</div>}
+      </td>
+    </tr>
   );
 }
 

@@ -223,6 +223,8 @@ export const deciderDeclaration = onAppel("deciderDeclaration", OPTIONS_APPEL, a
         updatedAt: FieldValue.serverTimestamp(),
       });
     }
+    // Paiement vérifié (ou refusé) : il ne compte plus parmi ceux que le livreur a déclarés sans preuve.
+    if (actuelle && refLivraison && livraison?.mobileAVerifier === true) tx.update(refLivraison, { mobileAVerifier: false });
     if (aRendre && refCommande) {
       inscrireRemboursement(tx, refCommande.id, commande, declaration as { montant: number }, sansSuite ? "Commande annulée ou retournée" : "Commande déjà payée");
     } else if (accepter && refLivraison && livraison?.statut === "livree" && presumees) {

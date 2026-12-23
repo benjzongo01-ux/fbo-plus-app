@@ -60,6 +60,7 @@ export const LIMITES: Record<string, Limite> = {
   // Administration : un centre d'appel enchaîne beaucoup d'actions, on reste large.
   avancerCommande: { max: 60, fenetreS: 60 },
   ajusterStock: { max: 60, fenetreS: 60 },
+  confirmerRetour: { max: 60, fenetreS: 60 },
   inviterPersonnel: { max: 20, fenetreS: 600 },
   // Wallet : l'argent attire les abus, les limites sont serrées.
   demarrerDepot: { max: 10, fenetreS: 600 },

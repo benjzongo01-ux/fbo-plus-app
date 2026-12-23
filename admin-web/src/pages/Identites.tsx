@@ -43,6 +43,8 @@ function Photo({ chemin, titre }: { chemin: string; titre: string }) {
 
 function Dossier({ dossier, statut }: { dossier: Doc; statut: string }) {
   const { enCours, erreur, lancer } = useAction();
+  // Le serveur refuse si le livreur a remplacé ce dossier entre-temps.
+  const vu = { uid: dossier.id, soumisLe: dossier.soumisLe?.toMillis?.() };
   return (
     <section className="carte">
       <h2>{dossier.nom || "Livreur"} <span className="discret">· {dossier.pays} · {statut}</span></h2>
@@ -58,7 +60,7 @@ function Dossier({ dossier, statut }: { dossier: Doc; statut: string }) {
       </div>
       {statut === "en_attente" && (
         <div className="actions">
-          <button className="principal" disabled={enCours} onClick={() => lancer(() => appeler("deciderKyc", { uid: dossier.id, valider: true }))}>
+          <button className="principal" disabled={enCours} onClick={() => lancer(() => appeler("deciderKyc", { ...vu, valider: true }))}>
             Valider l'identité
           </button>
           <button
@@ -66,7 +68,7 @@ function Dossier({ dossier, statut }: { dossier: Doc; statut: string }) {
             disabled={enCours}
             onClick={() => {
               const motif = window.prompt("Motif du refus (le livreur le verra) :", "Photo de la pièce illisible");
-              if (motif) lancer(() => appeler("deciderKyc", { uid: dossier.id, valider: false, motif }));
+              if (motif) lancer(() => appeler("deciderKyc", { ...vu, valider: false, motif }));
             }}
           >
             Refuser

@@ -32,6 +32,10 @@ interface LigneValidation {
   cc: number;
 }
 
+/** Une réserve par distributeur, ID Forever et pays : chaque pays valide et paie ses propres ventes. */
+const cleReserve = (fboId: string, idForever: string, pays: string) =>
+  [fboId, idForever.replace(/\D/g, ""), ...(pays === PAYS_DEFAUT ? [] : [pays])].join("_");
+
 const arrondiCc = (n: number) => Math.round(n * 1000) / 1000;
 const montantDe = (lignes: LigneValidation[]) => lignes.reduce((s, l) => s + l.prixUnitaire * l.quantite, 0);
 const ccDe = (lignes: LigneValidation[]) => arrondiCc(lignes.reduce((s, l) => s + l.cc * l.quantite, 0));
@@ -78,7 +82,7 @@ export const alimenterValidation = onDocumentUpdated(
 
       const pays = commande.pays || PAYS_DEFAUT;
       const idForever = String(commande.beneficiaire.idForever);
-      const refReserve = db.doc(`reservesValidation/${commande.fboId}_${idForever.replace(/\D/g, "")}`);
+      const refReserve = db.doc(`reservesValidation/${cleReserve(commande.fboId, idForever, pays)}`);
       const reserve = (await tx.get(refReserve)).data();
       const minimum = await minimumDuPays(tx, pays);
       const profil = (await tx.get(db.doc(`users/${commande.fboId}`))).data();

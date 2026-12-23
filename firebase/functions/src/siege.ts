@@ -50,7 +50,8 @@ export interface LigneRecu {
  * Un libellé et sa valeur peuvent arriver sur deux lignes (colonnes du reçu) : on regarde la suivante.
  */
 export function lireTexteRecu(texte: string) {
-  const lignes = texte.split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  // Une vraie ligne de reçu est courte ; une ligne immense figerait la lecture des produits plus bas.
+  const lignes = texte.split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim().slice(0, 200)).filter(Boolean);
   // ID Forever : 12 chiffres, parfois groupés (226-000-078-011, 226 000 078 011).
   const ids = [...texte.matchAll(/(?<!\d)(\d{3}[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{3})(?!\d)/g)].map((m) => chiffres(m[1]));
 

@@ -179,6 +179,15 @@ private fun CarteMission(mission: Mission, onClick: (() -> Unit)? = null) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 6.dp)
         )
+        if (mission.aRapporter) {
+            Text(
+                "Produits à rapporter à l'entrepôt",
+                color = Rouge,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
     }
 }
 
@@ -204,7 +213,8 @@ private fun EtatVide(texte: String) {
 @Composable
 fun MissionsEcran(vm: MissionsViewModel, onOuvrir: (String) -> Unit, onDeconnexion: () -> Unit) {
     val missions by vm.missions.collectAsState()
-    val enCours = missions?.filter { it.enCours }
+    // Un retour reste dans la liste tant que l'entrepôt n'a pas reçu les produits.
+    val enCours = missions?.filter { it.enCours || it.aRapporter }
 
     Column(Modifier.fillMaxSize().background(Fond)) {
         Titre("Mes missions") {
@@ -221,7 +231,7 @@ fun MissionsEcran(vm: MissionsViewModel, onOuvrir: (String) -> Unit, onDeconnexi
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(enCours, key = { it.id }) { m -> CarteMission(m) { onOuvrir(m.id) } }
+                items(enCours, key = { it.id }) { m -> CarteMission(m, if (m.enCours) ({ onOuvrir(m.id) }) else null) }
             }
         }
     }
@@ -230,7 +240,7 @@ fun MissionsEcran(vm: MissionsViewModel, onOuvrir: (String) -> Unit, onDeconnexi
 @Composable
 fun HistoriqueEcran(vm: MissionsViewModel) {
     val missions by vm.missions.collectAsState()
-    val terminees = missions?.filter { !it.enCours }.orEmpty()
+    val terminees = missions?.filter { !it.enCours && !it.aRapporter }.orEmpty()
 
     Column(Modifier.fillMaxSize().background(Fond)) {
         Titre("Historique")

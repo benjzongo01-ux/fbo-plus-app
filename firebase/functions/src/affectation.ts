@@ -1,7 +1,7 @@
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
-import { affecterLivreur, especesNonRemises, exigerRole, plafondEspeces } from "./commandes.js";
+import { affecterLivreur, argentAControler, exigerRole, plafondEspeces } from "./commandes.js";
 import { db, exigerMemePays, journaliser, MAX_INSTANCES, OPTIONS_APPEL, PAYS_DEFAUT } from "./commun.js";
 import { onAppel } from "./limites.js";
 
@@ -56,7 +56,7 @@ export async function classerLivreurs(commande: FirebaseFirestore.DocumentData):
     const l = doc.data();
     if (l.statut !== "actif" || l.kyc?.statut !== "valide") continue;
     const siennes = livraisons.docs.map((d) => d.data()).filter((d) => d.livreurId === doc.id);
-    if (especesNonRemises(siennes) > plafond) continue; // il doit d'abord remettre l'argent des clients
+    if (argentAControler(siennes) > plafond) continue; // il doit d'abord remettre l'argent des clients
     const enCours = siennes.filter((d) => ["assignee", "en_livraison"].includes(d.statut));
     const livrees = siennes.filter((d) => d.statut === "livree").length;
     const terminees = livrees + siennes.filter((d) => d.statut === "retournee").length;

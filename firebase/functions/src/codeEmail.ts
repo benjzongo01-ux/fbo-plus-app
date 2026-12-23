@@ -195,9 +195,19 @@ export const verifierCodeEmail = onCall(OPTIONS_APPEL, async (req) => {
       // Ce mot de passe n'a jamais été prouvé : on le remplace par un secret aléatoire que personne ne connaît
       // et on coupe les sessions ouvertes avec, sinon son auteur garderait l'accès au compte du vrai propriétaire.
       // (Le propriétaire peut toujours en choisir un par « mot de passe oublié ».)
+      // De même pour un numéro ou un compte Google attachés avant : ils ouvriraient encore ce compte. Et ses
+      // téléphones ne reçoivent plus les notifications.
       const motDePasse = existant.providerData.some((p) => p.providerId === "password");
-      await auth.updateUser(uid, { emailVerified: true, ...(motDePasse ? { password: randomBytes(32).toString("base64url") } : {}) });
+      const autres = existant.providerData.map((p) => p.providerId).filter((p) => p !== "password");
+      await auth.updateUser(uid, {
+        emailVerified: true,
+        ...(motDePasse ? { password: randomBytes(32).toString("base64url") } : {}),
+        ...(autres.length ? { providersToUnlink: autres } : {}),
+      });
       await auth.revokeRefreshTokens(uid);
+      const jetons = await db.collection("fcmTokens").where("userId", "==", uid).get();
+      await Promise.all(jetons.docs.map((j) => j.ref.delete()));
+      if (autres.length) await journaliser("connexions_non_prouvees_retirees", uid, uid, { connexions: autres });
       if (motDePasse) await journaliser("mot_de_passe_non_prouve_retire", uid, uid, {});
     }
   } catch (e) {

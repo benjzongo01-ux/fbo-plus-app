@@ -36,7 +36,9 @@ service firebase.storage {
     match /kyc/{livreurId}/{fichier} {
       allow read: if request.auth != null
         && (request.auth.uid == livreurId || roleParmi(['super_admin']));
+      // Jamais remplacées : une pièce vérifiée reste celle que l'administration a vue.
       allow create: if request.auth != null
+        && resource == null
         && request.auth.uid == livreurId
         && roleParmi(['livreur'])
         && image();

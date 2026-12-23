@@ -32,6 +32,7 @@ export {
   annulerCommande,
   assignerLivreur,
   avancerCommande,
+  confirmerRetour,
   creerCommande,
   demarrerLivraison,
   importerVentes,

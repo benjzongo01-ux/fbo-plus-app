@@ -41,7 +41,9 @@ data class Mission(
     val montant: Int,
     val commission: Int,
     val dateMillis: Long,
-    val motifRetour: String
+    val motifRetour: String,
+    /** Retour signalé, produits pas encore reçus par l'entrepôt. */
+    val aRapporter: Boolean = false
 ) {
     val enCours: Boolean get() = statut == "assignee" || statut == "en_livraison"
 }
@@ -81,7 +83,8 @@ class Depot {
             montant = doc.getLong("montantAEncaisser")?.toInt() ?: 0,
             commission = doc.getLong("commission")?.toInt() ?: 0,
             dateMillis = doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
-            motifRetour = doc.getString("motifRetour").orEmpty()
+            motifRetour = doc.getString("motifRetour").orEmpty(),
+            aRapporter = doc.getBoolean("retourRecu") == false
         )
     }
 

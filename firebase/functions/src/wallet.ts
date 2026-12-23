@@ -38,6 +38,9 @@ const NUMEROS: Record<string, { indicatif: string; chiffres: number }> = {
   "Guinée": { indicatif: "224", chiffres: 9 },
 };
 
+/** Pays du profil, choisi par la personne : tout pays sans wallet (ou inventé) revient au pays par défaut. */
+const paysWallet = (pays: unknown) => (Object.hasOwn(NUMEROS, String(pays)) ? String(pays) : PAYS_DEFAUT);
+
 const ROLES_WALLET = ["fbo", "livreur"];
 
 /** Le paiement simulé n'existe que sur les émulateurs : jamais d'argent fictif en production. */
@@ -103,7 +106,7 @@ async function titulaire(tx: Transaction, uid: string, role: unknown) {
     throw new HttpsError("permission-denied", "Le wallet est réservé aux distributeurs et aux livreurs.");
   }
   const profil = (await tx.get(db.doc(`users/${uid}`))).data() ?? {};
-  const pays = NUMEROS[String(profil.pays)] ? String(profil.pays) : PAYS_DEFAUT;
+  const pays = paysWallet(profil.pays);
   const nom = [profil.prenom, profil.nom].filter(Boolean).join(" ") || String(profil.email ?? "");
   return { pays, nom, role: String(role) };
 }
@@ -126,7 +129,7 @@ export type Identite = { pays: string; nom: string; role: string };
 /** Identité d'un titulaire lue dans son profil (pour un mouvement fait par le serveur). */
 export async function identiteDe(tx: Transaction, uid: string): Promise<Identite> {
   const profil = (await tx.get(db.doc(`users/${uid}`))).data() ?? {};
-  const pays = NUMEROS[String(profil.pays)] ? String(profil.pays) : PAYS_DEFAUT;
+  const pays = paysWallet(profil.pays);
   const nom = [profil.prenom, profil.nom].filter(Boolean).join(" ") || String(profil.email ?? "");
   return { pays, nom, role: String(profil.role ?? "") };
 }
@@ -453,7 +456,7 @@ export const ajusterWallet = onAppel("ajusterWallet", OPTIONS_APPEL, async (req)
       throw new HttpsError("not-found", "Distributeur ou livreur introuvable.");
     }
     const wallet = await lireWallet(tx, uid);
-    const pays = NUMEROS[String(profil.pays)] ? String(profil.pays) : PAYS_DEFAUT;
+    const pays = paysWallet(profil.pays);
     const nom = [profil.prenom, profil.nom].filter(Boolean).join(" ") || String(profil.email ?? "");
     if ((montant as number) < 0 && -(montant as number) > wallet.solde) {
       throw new HttpsError("failed-precondition", "Solde insuffisant pour ce retrait manuel.");

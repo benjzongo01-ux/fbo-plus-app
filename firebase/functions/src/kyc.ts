@@ -57,17 +57,25 @@ export const soumettreKyc = onAppel("soumettreKyc", OPTIONS_APPEL, async (req) =
 
 export const deciderKyc = onAppel("deciderKyc", OPTIONS_APPEL, async (req) => {
   const appelant = exigerSuperAdmin(req);
-  const d = (req.data ?? {}) as { uid?: unknown; valider?: unknown; motif?: unknown };
+  const d = (req.data ?? {}) as { uid?: unknown; valider?: unknown; motif?: unknown; soumisLe?: unknown };
   const uid = texte(d.uid, 128);
-  if (!(await db.doc(`kyc/${uid}`).get()).exists) throw new HttpsError("not-found", "Aucun dossier pour ce livreur.");
   const valider = d.valider === true;
   const motif = texte(d.motif, 300);
   if (!valider && !motif) throw new HttpsError("invalid-argument", "Indiquez le motif du refus.");
 
-  await db.doc(`users/${uid}`).set(
-    { kyc: { statut: valider ? "valide" : "refuse", motif: valider ? "" : motif, decideLe: FieldValue.serverTimestamp() } },
-    { merge: true },
-  );
+  await db.runTransaction(async (tx) => {
+    const dossier = (await tx.get(db.doc(`kyc/${uid}`))).data();
+    if (!dossier) throw new HttpsError("not-found", "Aucun dossier pour ce livreur.");
+    // Le livreur a pu envoyer un autre dossier pendant que celui-ci était à l'écran.
+    if (d.soumisLe !== undefined && d.soumisLe !== dossier.soumisLe?.toMillis?.()) {
+      throw new HttpsError("failed-precondition", "Le livreur vient d'envoyer un nouveau dossier : relisez-le avant de décider.");
+    }
+    tx.set(
+      db.doc(`users/${uid}`),
+      { kyc: { statut: valider ? "valide" : "refuse", motif: valider ? "" : motif, decideLe: FieldValue.serverTimestamp() } },
+      { merge: true },
+    );
+  });
   await journaliser(valider ? "kyc_valide" : "kyc_refuse", appelant.uid, uid, { motif });
   await notifier(
     uid,
